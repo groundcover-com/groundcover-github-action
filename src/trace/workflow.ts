@@ -31,6 +31,9 @@ import type { TestResultsSummary } from "../test-results";
 import { traceJob } from "./job";
 import type { TestReport } from "./test-trace";
 
+/** `both` keeps the pre-canonical names beside the canonical ones, for routers that still read them. */
+type AttributeNames = "both" | "canonical";
+
 function traceWorkflowRun(
   workflowRun: components["schemas"]["workflow-run"],
   jobs: components["schemas"]["job"][],
@@ -40,6 +43,7 @@ function traceWorkflowRun(
   testResults?: TestResultsSummary,
   jobLogs?: Record<number, string>,
   testReportsByJobId?: Record<number, TestReport[]>,
+  _attributeNames: AttributeNames = "both",
 ): string {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
@@ -270,4 +274,4 @@ function prsToAttributes(
   return attributes;
 }
 
-export { traceWorkflowRun };
+export { traceWorkflowRun, type AttributeNames };

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { RequestError } from "@octokit/request-error";
-import { aTestName } from "./__fixtures__/builders";
+import { aNumber, aPullRequest, aTestName, aWorkflowRun, unique } from "./__fixtures__/builders";
 
 const core = {
   getInput: jest.fn<(name: string) => string>(),
@@ -11,7 +11,11 @@ const core = {
 };
 
 const github = {
-  context: { runId: 123, repo: { owner: "o", repo: "r" } },
+  context: {
+    runId: 123,
+    repo: { owner: "o", repo: "r" },
+    payload: {} as { repository?: { default_branch?: string } },
+  },
   getOctokit: jest.fn(() => ({ mocked: true })),
 };
 
@@ -20,6 +24,7 @@ const listJobsForWorkflowRun = jest.fn<() => Promise<unknown>>();
 const getJobsAnnotations = jest.fn<() => Promise<unknown>>();
 const getJobsLogs = jest.fn<() => Promise<unknown>>();
 const getPRsLabels = jest.fn<() => Promise<unknown>>();
+const getDefaultBranch = jest.fn<() => Promise<string>>();
 const listWorkflowRunArtifacts = jest.fn<() => Promise<unknown>>().mockResolvedValue([]);
 const downloadArtifactZip = jest.fn<() => Promise<unknown>>();
 const collectTestCasesFromArtifacts = jest.fn<() => Promise<Record<number, unknown[]>>>().mockResolvedValue({});
@@ -47,6 +52,7 @@ jest.unstable_mockModule("./github.js", () => ({
   getJobsAnnotations,
   getJobsLogs,
   getPRsLabels,
+  getDefaultBranch,
   listWorkflowRunArtifacts,
   downloadArtifactZip,
   upsertPrTraceComment,
@@ -1101,5 +1107,147 @@ describe("run with testResultsArtifactPrefix", () => {
     await run();
 
     expect(createLoggerProvider).not.toHaveBeenCalled();
+  });
+});
+
+describe("run context on the resource", () => {
+  beforeEach(() => {
+    core.getInput.mockReset();
+    core.setFailed.mockReset();
+    getWorkflowRun.mockReset();
+    listJobsForWorkflowRun.mockReset();
+    listJobsForWorkflowRun.mockResolvedValue([]);
+    getJobsAnnotations.mockResolvedValue({});
+    getJobsLogs.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+    getDefaultBranch.mockReset();
+    createTracerProvider.mockClear();
+    traceWorkflowRun.mockClear();
+    github.context.payload = {};
+  });
+
+  function mockInputs(inputs: Record<string, string> = {}): void {
+    const all: Record<string, string> = { groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", ...inputs };
+    core.getInput.mockImplementation((name: string) => all[name] ?? "");
+  }
+
+  function resource(): Record<string, unknown> {
+    const call = createTracerProvider.mock.calls[0] as unknown as [string, string, Record<string, unknown>];
+    return call[2];
+  }
+
+  it("describes the repository and the run on the resource every span inherits", async () => {
+    const defaultBranch = `default-${unique()}`;
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    const pr = aPullRequest();
+    const workflowRun = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
+    getWorkflowRun.mockResolvedValue(workflowRun);
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(resource()).toMatchObject({
+      "vcs.provider.name": "github",
+      "vcs.owner.name": workflowRun.repository.owner.login,
+      "vcs.repository.name": workflowRun.repository.name,
+      "vcs.repository.url.full": workflowRun.repository.html_url,
+      "groundcover.ci.provider": "github_actions",
+      "groundcover.ci.default_branch": defaultBranch,
+      "cicd.pipeline.name": workflowRun.name,
+      "cicd.pipeline.workflowRun.id": workflowRun.id,
+      "github.run_attempt": workflowRun.run_attempt,
+      "github.event": workflowRun.event,
+      "vcs.ref.head.name": workflowRun.head_branch,
+      "vcs.ref.head.revision": workflowRun.head_sha,
+      "vcs.change.id": String(pr.number),
+    });
+    expect(resource()).not.toHaveProperty(["github.repository"]);
+  });
+
+  it("keeps github.repository on the resource by default", async () => {
+    github.context.payload = { repository: { default_branch: "main" } };
+    const workflowRun = aWorkflowRun();
+    getWorkflowRun.mockResolvedValue(workflowRun);
+    mockInputs();
+
+    await run();
+
+    expect(resource()).toMatchObject({
+      "github.repository": workflowRun.repository.full_name,
+      "vcs.provider.name": "github",
+    });
+  });
+
+  it("takes a merge-queue run's change id from its queue branch", async () => {
+    github.context.payload = { repository: { default_branch: "main" } };
+    const prNumber = aNumber();
+    const workflowRun = aWorkflowRun({
+      event: "merge_group",
+      pull_requests: [],
+      head_branch: `gh-readonly-queue/main/pr-${prNumber}-${"a".repeat(40)}`,
+    });
+    getWorkflowRun.mockResolvedValue(workflowRun);
+    mockInputs();
+
+    await run();
+
+    expect(resource()["vcs.change.id"]).toBe(String(prNumber));
+  });
+
+  it("looks up the default branch when the event payload doesn't carry it", async () => {
+    const defaultBranch = `default-${unique()}`;
+    getDefaultBranch.mockResolvedValue(defaultBranch);
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs();
+
+    await run();
+
+    expect(resource()["groundcover.ci.default_branch"]).toBe(defaultBranch);
+  });
+
+  it("exports without a default branch when the repository can't be read", async () => {
+    getDefaultBranch.mockRejectedValue(
+      new RequestError("Not Found", 404, {
+        response: { headers: {}, status: 404, url: "", data: {} },
+        request: { method: "GET", url: "/repos/o/r", headers: {} },
+      }),
+    );
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs();
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(resource()).not.toHaveProperty(["groundcover.ci.default_branch"]);
+  });
+
+  it.each(["both", "canonical"])("traces the run with attributeNames %s", async (attributeNames) => {
+    github.context.payload = { repository: { default_branch: "main" } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs({ attributeNames });
+
+    await run();
+
+    expect(traceWorkflowRun.mock.calls[0]).toEqual(expect.arrayContaining([attributeNames]));
+  });
+
+  it("traces the run with both name sets when attributeNames is not set", async () => {
+    github.context.payload = { repository: { default_branch: "main" } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs();
+
+    await run();
+
+    expect((traceWorkflowRun.mock.calls[0] as unknown[]).at(-1)).toBe("both");
+  });
+
+  it("fails the run on an unknown attributeNames value", async () => {
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs({ attributeNames: "legacy" });
+
+    await run();
+
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining("attributeNames"));
   });
 });

@@ -2,6 +2,8 @@ import type { components } from "@octokit/openapi-types";
 import type { TestCase } from "../test-results";
 
 type Job = components["schemas"]["job"];
+type WorkflowRun = components["schemas"]["workflow-run"];
+type Step = NonNullable<Job["steps"]>[number];
 type CompletedJob = Job & { completed_at: string };
 
 let sequence = 0;
@@ -75,4 +77,70 @@ function aJobContext(overrides: Partial<Job> = {}): CompletedJob {
   } as CompletedJob;
 }
 
+function aStep(overrides: Partial<Step> = {}): Step {
+  const startedAt = new Date(Date.UTC(2024, 0, 1, 0, 0, aNumber(50)));
+  return {
+    name: `step-${unique()}`,
+    number: aNumber(20),
+    status: "completed",
+    conclusion: "success",
+    started_at: startedAt.toISOString(),
+    completed_at: new Date(startedAt.getTime() + aNumber(60) * 1000).toISOString(),
+    ...overrides,
+  };
+}
+
+function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
+  const owner = `owner-${unique()}`;
+  const repo = `repo-${unique()}`;
+  const id = aNumber();
+  const createdAt = new Date(Date.UTC(2024, 0, 1));
+  return {
+    id,
+    name: `workflow-${unique()}`,
+    display_title: `title-${unique()}`,
+    workflow_id: aNumber(),
+    run_number: aNumber(),
+    run_attempt: aNumber(5),
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    url: `https://api.github.com/repos/${owner}/${repo}/actions/runs/${id}`,
+    html_url: `https://github.com/${owner}/${repo}/actions/runs/${id}`,
+    created_at: createdAt.toISOString(),
+    updated_at: new Date(createdAt.getTime() + 3_600_000).toISOString(),
+    run_started_at: createdAt.toISOString(),
+    head_branch: `branch-${unique()}`,
+    head_sha: aSha(),
+    path: ".github/workflows/ci.yml",
+    pull_requests: [],
+    referenced_workflows: [],
+    head_commit: null,
+    actor: { login: `actor-${unique()}`, id: aNumber() },
+    triggering_actor: { login: `actor-${unique()}`, id: aNumber() },
+    repository: {
+      name: repo,
+      full_name: `${owner}/${repo}`,
+      owner: { login: owner },
+      html_url: `https://github.com/${owner}/${repo}`,
+    },
+    head_repository: { full_name: `${owner}/${repo}` },
+    ...overrides,
+  } as WorkflowRun;
+}
+
+type PullRequest = components["schemas"]["pull-request-minimal"];
+
+function aPullRequest(overrides: { number?: number } = {}): PullRequest {
+  const repo = { id: aNumber(), url: `https://api.github.com/repos/o/${unique()}`, name: `repo-${unique()}` };
+  return {
+    id: aNumber(),
+    number: overrides.number ?? aNumber(),
+    url: `https://api.github.com/repos/o/r/pulls/${aNumber()}`,
+    head: { ref: `branch-${unique()}`, sha: aSha(), repo },
+    base: { ref: `base-${unique()}`, sha: aSha(), repo },
+  };
+}
+
+export { aStep, aWorkflowRun, aPullRequest };
 export { aTestCase, aJobContext, aTestName, aPackageName, aJobName, aSha, aNumber, unique, type CompletedJob };
