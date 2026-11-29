@@ -1155,7 +1155,8 @@ describe("run context on the resource", () => {
       "cicd.pipeline.name": workflowRun.name,
       "cicd.pipeline.workflowRun.id": workflowRun.id,
       "groundcover.ci.run.attempt": workflowRun.run_attempt,
-      "groundcover.ci.run.trigger": workflowRun.event,
+      "groundcover.ci.run.trigger": "pull_request",
+      "groundcover.ci.run.provider_event": "pull_request",
       "vcs.ref.head.name": workflowRun.head_branch,
       "vcs.ref.head.revision": workflowRun.head_sha,
       "vcs.change.id": String(pr.number),
@@ -1174,6 +1175,30 @@ describe("run context on the resource", () => {
     expect(resource()).toMatchObject({
       "github.repository": workflowRun.repository.full_name,
       "vcs.provider.name": "github",
+    });
+  });
+
+  it.each([
+    { event: "push", trigger: "push" },
+    { event: "pull_request", trigger: "pull_request" },
+    { event: "pull_request_target", trigger: "pull_request" },
+    { event: "merge_group", trigger: "merge_queue" },
+    { event: "schedule", trigger: "schedule" },
+    { event: "workflow_dispatch", trigger: "manual" },
+    { event: "workflow_run", trigger: "upstream" },
+    { event: "repository_dispatch", trigger: "upstream" },
+    { event: "release", trigger: "release" },
+    { event: "issue_comment", trigger: "other" },
+  ])("maps the $event event to the $trigger trigger and keeps the event beside it", async ({ event, trigger }) => {
+    github.context.payload = { repository: { default_branch: "main" } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun({ event }));
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(resource()).toMatchObject({
+      "groundcover.ci.run.trigger": trigger,
+      "groundcover.ci.run.provider_event": event,
     });
   });
 

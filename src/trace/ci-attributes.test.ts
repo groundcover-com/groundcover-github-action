@@ -478,6 +478,37 @@ describe("CI attribute names", () => {
 
       expect(report.attributes["groundcover.ci.conclusion"]).toBe(expected);
     });
+    it.each([
+      { status: "completed", conclusion: "failure", expected: "failure" },
+      { status: "startup_failure", conclusion: null, expected: "failure" },
+      { status: "completed", conclusion: "action_required", expected: "failure" },
+      { status: "completed", conclusion: "timed_out", expected: "timed_out" },
+    ] as const)("classifies a $status/$conclusion run's error as $expected", ({ status, conclusion, expected }) => {
+      const { run } = exportRun("canonical", { run: aWorkflowRun({ status, conclusion }) });
+
+      expect(run.attributes["error.type"]).toBe(expected);
+    });
+
+    it.each([
+      { conclusion: "failure", expected: "failure" },
+      { conclusion: "action_required", expected: "failure" },
+      { conclusion: "timed_out", expected: "timed_out" },
+    ] as const)("classifies a job's and a step's $conclusion error as $expected", ({ conclusion, expected }) => {
+      const exported = exportRun("canonical", {
+        job: aJobContext({ conclusion, steps: [aStep({ conclusion })] }),
+      });
+
+      expect(exported.job.attributes["error.type"]).toBe(expected);
+      expect(exported.step.attributes["error.type"]).toBe(expected);
+    });
+
+    it.each(["failed", "error"] as const)("classifies a test with status %s as a failure", (status) => {
+      const testCase = aTestCase({ status });
+
+      const exported = exportRun("canonical", { reports: [{ name: aPackageName(), cases: [testCase] }] });
+
+      expect(exported.spanNamed(testCase.name).attributes["error.type"]).toBe("failure");
+    });
   });
 
   describe("in both mode", () => {
