@@ -16,13 +16,19 @@ import {
   anAnnotation,
   aPackageName,
   aPullRequest,
+  aSha,
   aStep,
   aTestCase,
   aWorkflowRun,
   type CompletedJob,
+  unique,
 } from "../__fixtures__/builders";
 
 jest.unstable_mockModule("@actions/core", () => ({ info: jest.fn(), warning: jest.fn() }));
+
+// The workflow the action runs in; by default a separate export workflow triggered by workflow_run.
+const githubContext = { eventName: "workflow_run", runId: 0, payload: {} as Record<string, unknown> };
+jest.unstable_mockModule("@actions/github", () => ({ context: githubContext }));
 
 interface EmittedLog {
   body: string;
@@ -92,6 +98,7 @@ describe("CI attribute names", () => {
   afterEach(() => {
     exporter.reset();
     emit.mockClear();
+    Object.assign(githubContext, { eventName: "workflow_run", runId: 0, payload: {} });
   });
 
   afterAll(() => {
@@ -193,6 +200,39 @@ describe("CI attribute names", () => {
       const { run } = exportRun("canonical", { run: aWorkflowRun({ event: "push", pull_requests: [aPullRequest()] }) });
 
       expect(run.attributes).not.toHaveProperty(["vcs.change.title"]);
+    });
+
+    it("takes a merge-queue run's base branch from its queue branch, with no base revision", () => {
+      const base = `release/${unique()}`;
+      const run = aWorkflowRun({
+        event: "merge_group",
+        pull_requests: [],
+        head_branch: `gh-readonly-queue/${base}/pr-${aNumber()}-${aSha()}`,
+      });
+
+      const { run: span } = exportRun("canonical", { run });
+
+      expect(span.attributes["vcs.ref.base.name"]).toBe(base);
+      expect(span.attributes).not.toHaveProperty(["vcs.ref.base.revision"]);
+    });
+
+    it("takes a merge-queue run's base from its merge_group event when the action runs inside that run", () => {
+      const base = `release/${unique()}`;
+      const baseSha = aSha();
+      const run = aWorkflowRun({
+        event: "merge_group",
+        pull_requests: [],
+        head_branch: `gh-readonly-queue/${base}/pr-${aNumber()}-${aSha()}`,
+      });
+      Object.assign(githubContext, {
+        eventName: "merge_group",
+        runId: run.id,
+        payload: { merge_group: { base_ref: `refs/heads/${base}`, base_sha: baseSha } },
+      });
+
+      const { run: span } = exportRun("canonical", { run });
+
+      expect(span.attributes).toMatchObject({ "vcs.ref.base.name": base, "vcs.ref.base.revision": baseSha });
     });
 
     it("rolls the run's test results up under cicd.tests.*", () => {
@@ -350,6 +390,16 @@ describe("CI attribute names", () => {
         "cicd.test.status": "failed",
         "cicd.test.failure.message": "boom",
       });
+    });
+
+    it("names a test with no classname by its name alone", () => {
+      const unnamed = aTestCase({ classname: "" });
+
+      const exported = exportRun("canonical", { reports: [{ name: aPackageName(), cases: [unnamed] }] });
+
+      const attributes = exported.spanNamed(unnamed.name).attributes;
+      expect(attributes["test.case.name"]).toBe(unnamed.name);
+      expect(attributes).not.toHaveProperty(["cicd.test.classname"]);
     });
 
     it("leaves a skipped test without a semconv result status", () => {

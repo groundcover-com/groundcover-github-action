@@ -1153,7 +1153,7 @@ describe("run context on the resource", () => {
       "cicd.system.name": "github_actions",
       "cicd.default_branch": defaultBranch,
       "cicd.pipeline.name": workflowRun.name,
-      "cicd.pipeline.workflowRun.id": workflowRun.id,
+      "cicd.pipeline.run.id": String(workflowRun.id),
       "cicd.pipeline.run.attempt": workflowRun.run_attempt,
       "cicd.pipeline.run.trigger": "pull_request",
       "cicd.pipeline.run.provider_event": "pull_request",
@@ -1218,6 +1218,58 @@ describe("run context on the resource", () => {
     expect(resource()["vcs.change.id"]).toBe(String(prNumber));
   });
 
+  it.each([
+    { target: "a push to the default branch", event: "push", headBranch: "main", pullRequests: [], expected: true },
+    { target: "a push to another branch", event: "push", headBranch: "feature", pullRequests: [], expected: false },
+    {
+      target: "a pull request into the default branch",
+      event: "pull_request",
+      headBranch: "feature",
+      pullRequests: [aPullRequest({ baseRef: "main" })],
+      expected: true,
+    },
+    {
+      target: "a pull request into another branch",
+      event: "pull_request",
+      headBranch: "main",
+      pullRequests: [aPullRequest({ baseRef: "release" })],
+      expected: false,
+    },
+    {
+      target: "a merge queue onto the default branch",
+      event: "merge_group",
+      headBranch: `gh-readonly-queue/main/pr-7-${"a".repeat(40)}`,
+      pullRequests: [],
+      expected: true,
+    },
+    {
+      target: "a merge queue onto another branch",
+      event: "merge_group",
+      headBranch: `gh-readonly-queue/release/pr-7-${"a".repeat(40)}`,
+      pullRequests: [],
+      expected: false,
+    },
+  ])("marks whether $target runs on the default branch", async ({ event, headBranch, pullRequests, expected }) => {
+    github.context.payload = { repository: { default_branch: "main" } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun({ event, head_branch: headBranch, pull_requests: pullRequests }));
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(resource()["cicd.pipeline.run.on_default_branch"]).toBe(expected);
+  });
+
+  it("can't tell whether a fork's pull request targets the default branch, so leaves it out", async () => {
+    // GitHub lists no pull requests on a run from a fork, so its base branch is unknown.
+    github.context.payload = { repository: { default_branch: "main" } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun({ event: "pull_request", head_branch: "main", pull_requests: [] }));
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(resource()).not.toHaveProperty(["cicd.pipeline.run.on_default_branch"]);
+  });
+
   it("looks up the default branch when the event payload doesn't carry it", async () => {
     const defaultBranch = `default-${unique()}`;
     getDefaultBranch.mockResolvedValue(defaultBranch);
@@ -1243,6 +1295,7 @@ describe("run context on the resource", () => {
 
     expect(core.setFailed).not.toHaveBeenCalled();
     expect(resource()).not.toHaveProperty(["cicd.default_branch"]);
+    expect(resource()).not.toHaveProperty(["cicd.pipeline.run.on_default_branch"]);
   });
 
   it.each(["both", "canonical"])("traces the run with attributeNames %s", async (attributeNames) => {

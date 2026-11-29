@@ -155,14 +155,14 @@ function anAnnotation(overrides: Partial<Annotation> = {}): Annotation {
   };
 }
 
-function aPullRequest(overrides: { number?: number } = {}): PullRequest {
+function aPullRequest(overrides: { number?: number; baseRef?: string } = {}): PullRequest {
   const repo = { id: aNumber(), url: `https://api.github.com/repos/o/${unique()}`, name: `repo-${unique()}` };
   return {
     id: aNumber(),
     number: overrides.number ?? aNumber(),
     url: `https://api.github.com/repos/o/r/pulls/${aNumber()}`,
     head: { ref: `branch-${unique()}`, sha: aSha(), repo },
-    base: { ref: `base-${unique()}`, sha: aSha(), repo },
+    base: { ref: overrides.baseRef ?? `base-${unique()}`, sha: aSha(), repo },
   };
 }
 
