@@ -115,7 +115,14 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     path: ".github/workflows/ci.yml",
     pull_requests: [],
     referenced_workflows: [],
-    head_commit: null,
+    head_commit: {
+      id: aSha(),
+      tree_id: aSha(),
+      message: `commit-${unique()}`,
+      timestamp: createdAt.toISOString(),
+      author: { name: `author-${unique()}`, email: `author-${unique()}@example.com` },
+      committer: { name: `committer-${unique()}`, email: `committer-${unique()}@example.com` },
+    },
     actor: { login: `actor-${unique()}`, id: aNumber() },
     triggering_actor: { login: `actor-${unique()}`, id: aNumber() },
     repository: {
@@ -130,6 +137,23 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
 }
 
 type PullRequest = components["schemas"]["pull-request-minimal"];
+type Annotation = components["schemas"]["check-annotation"];
+
+function anAnnotation(overrides: Partial<Annotation> = {}): Annotation {
+  return {
+    path: `src/${unique()}.ts`,
+    start_line: aNumber(500),
+    end_line: aNumber(500),
+    start_column: null,
+    end_column: null,
+    annotation_level: "failure",
+    title: `title-${unique()}`,
+    message: `message-${unique()}`,
+    raw_details: null,
+    blob_href: `https://github.com/o/r/blob/${aSha()}/x`,
+    ...overrides,
+  };
+}
 
 function aPullRequest(overrides: { number?: number } = {}): PullRequest {
   const repo = { id: aNumber(), url: `https://api.github.com/repos/o/${unique()}`, name: `repo-${unique()}` };
@@ -142,5 +166,5 @@ function aPullRequest(overrides: { number?: number } = {}): PullRequest {
   };
 }
 
-export { aStep, aWorkflowRun, aPullRequest };
+export { aStep, aWorkflowRun, aPullRequest, anAnnotation };
 export { aTestCase, aJobContext, aTestName, aPackageName, aJobName, aSha, aNumber, unique, type CompletedJob };

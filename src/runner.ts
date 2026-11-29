@@ -114,9 +114,9 @@ function buildTracesUrl(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}/traces`;
 }
 
-function buildPrTracesUrl(baseUrl: string, prIndex: number, prNumber: number, options: TraceLinkOptions): string {
+function buildPrTracesUrl(baseUrl: string, prNumber: number, options: TraceLinkOptions): string {
   const tracesUrl = buildTracesUrl(baseUrl);
-  const filterQuery = `github.pull_requests.${prIndex}.number:${prNumber}`;
+  const filterQuery = `github.pull_requests.0.number:${prNumber}`;
   const filters = JSON.stringify([filterQuery]);
   const encodedFilters = encodeURIComponent(filters);
   const params = new URLSearchParams({ duration: options.duration, filters: encodedFilters });
@@ -144,8 +144,8 @@ async function upsertPrTraceComments(
   const octokit = getOctokit(token);
   const runUrl =
     workflowRun.html_url || `https://github.com/${workflowRun.repository.full_name}/actions/runs/${workflowRun.id}`;
-  for (const [prIndex, pullRequest] of pullRequests.entries()) {
-    const tracesUrl = buildPrTracesUrl(groundcoverBaseUrl, prIndex, pullRequest.number, traceLinkOptions);
+  for (const pullRequest of pullRequests) {
+    const tracesUrl = buildPrTracesUrl(groundcoverBaseUrl, pullRequest.number, traceLinkOptions);
     const lines = [
       "<details>",
       `<summary><a href="${tracesUrl}">Open in groundcover</a></summary>`,

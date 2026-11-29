@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
-import { type Attributes, context, trace } from "@opentelemetry/api";
+import { type Attributes, context, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   BasicTracerProvider,
@@ -8,10 +8,12 @@ import {
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import type { components } from "@octokit/openapi-types";
+import type { TestResultsSummary } from "../test-results";
 import type { TestReport } from "./test-trace";
 import {
   aJobContext,
   aNumber,
+  anAnnotation,
   aPackageName,
   aPullRequest,
   aStep,
@@ -20,10 +22,14 @@ import {
   type CompletedJob,
 } from "../__fixtures__/builders";
 
-const info = jest.fn<(message: string | number) => void>();
-jest.unstable_mockModule("@actions/core", () => ({ info, warning: jest.fn() }));
+jest.unstable_mockModule("@actions/core", () => ({ info: jest.fn(), warning: jest.fn() }));
 
-const emit = jest.fn<(record: { attributes: Attributes }) => void>();
+interface EmittedLog {
+  body: string;
+  severityText: string;
+  attributes: Attributes;
+}
+const emit = jest.fn<(record: EmittedLog) => void>();
 jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
   logs: { getLogger: () => ({ emit }) },
   SeverityNumber: { INFO: 9, WARN: 13, ERROR: 17 },
@@ -32,7 +38,18 @@ jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
 const { traceWorkflowRun } = await import("./workflow.js");
 
 type WorkflowRun = components["schemas"]["workflow-run"];
+type Annotation = components["schemas"]["check-annotation"];
 type AttributeNames = "both" | "canonical";
+
+interface RunInput {
+  run?: WorkflowRun;
+  job?: CompletedJob;
+  reports?: TestReport[];
+  annotations?: Annotation[];
+  jobLog?: string;
+  testResults?: TestResultsSummary;
+  prLabels?: Record<number, string[]>;
+}
 
 interface ExportedRun {
   run: ReadableSpan;
@@ -40,7 +57,26 @@ interface ExportedRun {
   job: ReadableSpan;
   step: ReadableSpan;
   report: ReadableSpan;
-  testCase: (name: string) => ReadableSpan;
+  spans: ReadableSpan[];
+  logs: EmittedLog[];
+  spanNamed: (name: string) => ReadableSpan;
+}
+
+function aTestResultsSummary(): TestResultsSummary {
+  return {
+    suites: aNumber(10),
+    total: aNumber(),
+    passed: aNumber(),
+    failed: aNumber(),
+    skipped: aNumber(),
+    errors: aNumber(),
+    duration: aNumber(),
+  };
+}
+
+function aLogLineDuring(step: { started_at?: string | null }, body: string): string {
+  // GitHub's log timestamps carry seven fractional digits.
+  return `${step.started_at?.replace(/\.\d+Z$/, ".5000000Z") ?? ""} ${body}`;
 }
 
 describe("CI attribute names", () => {
@@ -62,15 +98,23 @@ describe("CI attribute names", () => {
     trace.disable();
   });
 
-  function exportRun(
-    attributeNames: AttributeNames,
-    run: WorkflowRun = aWorkflowRun(),
-    job: CompletedJob = aJobContext({ steps: [aStep()] }),
-    reports: TestReport[] = [{ name: aPackageName(), cases: [aTestCase()] }],
-  ): ExportedRun {
-    traceWorkflowRun(run, [job], {}, {}, undefined, undefined, {}, { [job.id]: reports }, attributeNames);
+  function exportRun(attributeNames: AttributeNames, input: RunInput = {}): ExportedRun {
+    const run = input.run ?? aWorkflowRun();
+    const job = input.job ?? aJobContext({ steps: [aStep()] });
+    const reports = input.reports ?? [{ name: aPackageName(), cases: [aTestCase()] }];
+    traceWorkflowRun(
+      run,
+      [job],
+      { [job.id]: input.annotations ?? [] },
+      input.prLabels ?? {},
+      undefined,
+      input.testResults,
+      input.jobLog ? { [job.id]: input.jobLog } : {},
+      { [job.id]: reports },
+      attributeNames,
+    );
     const spans = exporter.getFinishedSpans();
-    const byName = (name: string): ReadableSpan => {
+    const spanNamed = (name: string): ReadableSpan => {
       const span = spans.find((s) => s.name === name);
       if (!span) throw new Error(`no span named ${name}`);
       return span;
@@ -79,85 +123,108 @@ describe("CI attribute names", () => {
     const report = reports[0];
     if (!(step && report)) throw new Error("exportRun needs a step and a report");
     return {
-      run: byName(`RUN ${run.name}`),
-      queue: byName("Queued"),
-      job: byName(job.name),
-      step: byName(step.name),
-      report: byName(`Tests / ${report.name}`),
-      testCase: byName,
+      run: spanNamed(`RUN ${run.name}`),
+      queue: spanNamed("Queued"),
+      job: spanNamed(job.name),
+      step: spanNamed(step.name),
+      report: spanNamed(`Tests / ${report.name}`),
+      spans,
+      logs: emit.mock.calls.map(([record]) => record),
+      spanNamed,
     };
   }
 
   describe("in canonical mode", () => {
-    it("names the run's refs and change with vcs.* and marks it as a CI run", () => {
+    it("sends no github.* key on any span or log record", () => {
+      const step = aStep();
       const pr = aPullRequest();
+      const exported = exportRun("canonical", {
+        run: aWorkflowRun({ event: "pull_request", pull_requests: [pr], conclusion: "failure" }),
+        job: aJobContext({ steps: [step], conclusion: "failure" }),
+        reports: [{ name: aPackageName(), cases: [aTestCase({ status: "failed", message: "boom" })] }],
+        annotations: [anAnnotation()],
+        jobLog: [aLogLineDuring(step, "in the step"), "2001-01-01T00:00:00.0000000Z outside any step"].join("\n"),
+        testResults: aTestResultsSummary(),
+        prLabels: { [pr.number]: ["a-label"] },
+      });
+
+      const keys = [...exported.spans.map((s) => s.attributes), ...exported.logs.map((l) => l.attributes)].flatMap(
+        (attributes) => Object.keys(attributes),
+      );
+      expect(keys.filter((key) => key.startsWith("github."))).toEqual([]);
+    });
+
+    it("describes the run with cicd.* and vcs.* keys and generic groundcover.ci.* ones", () => {
+      const pr = aPullRequest();
+      const labels = ["first-label", "second-label"];
       const run = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
 
-      const { run: span } = exportRun("canonical", run);
+      const { run: span } = exportRun("canonical", { run, prLabels: { [pr.number]: labels } });
 
       expect(span.attributes).toMatchObject({
-        "vcs.ref.head.name": run.head_branch,
-        "vcs.ref.head.revision": run.head_sha,
+        "cicd.pipeline.action.name": "RUN",
+        "cicd.pipeline.result": "success",
+        "cicd.pipeline.run.url.full": run.html_url,
         "vcs.ref.base.name": pr.base.ref,
         "vcs.ref.base.revision": pr.base.sha,
         "vcs.change.id": String(pr.number),
         "vcs.change.title": run.display_title,
         "groundcover.ci.run.origin": "ci",
-        "github.run_attempt": run.run_attempt,
-        "github.event": run.event,
+        "groundcover.ci.run.number": run.run_number,
+        "groundcover.ci.run.actor": run.actor?.login,
+        "groundcover.ci.run.triggering_actor": run.triggering_actor?.login,
+        "groundcover.ci.pipeline.file": run.path,
+        "groundcover.ci.commit.message": run.head_commit?.message,
+        "groundcover.ci.commit.author.name": run.head_commit?.author?.name,
+        "groundcover.ci.commit.author.email": run.head_commit?.author?.email,
+        "groundcover.ci.commit.timestamp": run.head_commit?.timestamp,
+        "groundcover.ci.change.labels": labels,
       });
     });
 
-    it("drops the run's github.* duplicates of cicd.* and vcs.* keys", () => {
-      const run = aWorkflowRun({ pull_requests: [aPullRequest()] });
+    it("leaves the run context the resource carries off the run span", () => {
+      const { run } = exportRun("canonical");
 
-      const { run: span } = exportRun("canonical", run);
-
-      for (const key of [
-        "github.workflow",
-        "github.run_id",
-        "github.html_url",
-        "github.status",
-        "github.conclusion",
-        "github.head_branch",
-        "github.head_sha",
-        "github.base_ref",
-        "github.base_sha",
-      ]) {
-        expect(span.attributes).not.toHaveProperty([key]);
-      }
+      expect(run.attributes).not.toHaveProperty(["cicd.pipeline.name"]);
+      expect(run.attributes).not.toHaveProperty(["cicd.pipeline.run.id"]);
     });
 
-    it("keeps the job's identity in cicd.pipeline.task.* and drops its github.job.* duplicates", () => {
-      const job = aJobContext({ steps: [aStep()] });
+    it("titles the change only on pull-request runs", () => {
+      const { run } = exportRun("canonical", { run: aWorkflowRun({ event: "push", pull_requests: [aPullRequest()] }) });
 
-      const { job: span } = exportRun("canonical", aWorkflowRun(), job);
+      expect(run.attributes).not.toHaveProperty(["vcs.change.title"]);
+    });
+
+    it("rolls the run's test results up under groundcover.ci.tests.*", () => {
+      const testResults = aTestResultsSummary();
+
+      const { run } = exportRun("canonical", { testResults });
+
+      expect(run.attributes).toMatchObject({
+        "groundcover.ci.tests.suites": testResults.suites,
+        "groundcover.ci.tests.total": testResults.total,
+        "groundcover.ci.tests.passed": testResults.passed,
+        "groundcover.ci.tests.failed": testResults.failed,
+        "groundcover.ci.tests.skipped": testResults.skipped,
+        "groundcover.ci.tests.errors": testResults.errors,
+        "groundcover.ci.tests.duration": testResults.duration,
+      });
+    });
+
+    it("identifies the job with cicd.pipeline.task.* and cicd.worker.*", () => {
+      const job = aJobContext({ steps: [aStep()], labels: ["ubuntu-latest", "x64"] });
+
+      const { job: span } = exportRun("canonical", { job });
 
       expect(span.attributes).toMatchObject({
         "cicd.pipeline.task.name": job.name,
-        "cicd.pipeline.task.run.id": job.id,
+        "cicd.pipeline.task.run.id": String(job.id),
+        "cicd.pipeline.task.run.result": "success",
         "cicd.pipeline.task.run.url.full": job.html_url,
+        "cicd.worker.id": String(job.runner_id),
         "cicd.worker.name": job.runner_name,
-        "github.job.labels": job.labels.join(", "),
-        "github.job.created_at": job.created_at,
-        "github.job.started_at": job.started_at,
-        "github.job.completed_at": job.completed_at,
+        "groundcover.ci.runner.labels": "ubuntu-latest, x64",
       });
-      for (const key of [
-        "github.job.id",
-        "github.job.name",
-        "github.job.html_url",
-        "github.job.conclusion",
-        "github.job.runner_name",
-        "github.job.runner_id",
-        "github.job.workflow_name",
-        "github.job.run_id",
-        "github.job.head_branch",
-        "github.job.head_sha",
-        "github.conclusion",
-      ]) {
-        expect(span.attributes).not.toHaveProperty([key]);
-      }
     });
 
     it("records the job's wait for a runner in seconds", () => {
@@ -169,109 +236,178 @@ describe("CI attribute names", () => {
         started_at: new Date(createdAt.getTime() + waitSeconds * 1000).toISOString(),
       });
 
-      const { job: span } = exportRun("canonical", aWorkflowRun(), job);
+      const { job: span } = exportRun("canonical", { job });
 
       expect(span.attributes["groundcover.ci.queue_seconds"]).toBe(waitSeconds);
     });
 
-    it("identifies a step by github.job.step.* and gives it its job's task identity", () => {
+    it("sends the job's annotations as log records on its span, at their severity", () => {
+      const failure = anAnnotation({ annotation_level: "failure" });
+      const warning = anAnnotation({ annotation_level: "warning" });
+      const notice = anAnnotation({ annotation_level: "notice" });
+      const job = aJobContext({ steps: [aStep()] });
+
+      const { logs } = exportRun("canonical", { job, annotations: [failure, warning, notice] });
+
+      const annotationLogs = logs.filter((log) => log.attributes["code.file.path"]);
+      expect(annotationLogs).toEqual([
+        expect.objectContaining({ body: failure.message, severityText: "ERROR" }),
+        expect.objectContaining({ body: warning.message, severityText: "WARN" }),
+        expect.objectContaining({ body: notice.message, severityText: "INFO" }),
+      ]);
+      expect(annotationLogs[0]?.attributes).toMatchObject({
+        "cicd.pipeline.task.name": job.name,
+        "cicd.pipeline.task.run.id": String(job.id),
+        "code.file.path": failure.path,
+        "code.line.number": failure.start_line,
+      });
+    });
+
+    it("identifies a step with groundcover.ci.step.* and gives it its job's task identity", () => {
       const step = aStep();
       const job = aJobContext({ steps: [step] });
 
-      const { step: span } = exportRun("canonical", aWorkflowRun(), job);
+      const { step: span } = exportRun("canonical", { job });
 
       expect(span.attributes).toMatchObject({
         "cicd.pipeline.task.name": job.name,
-        "cicd.pipeline.task.run.id": job.id,
-        "github.job.step.name": step.name,
-        "github.job.step.number": step.number,
-        "github.job.step.conclusion": step.conclusion,
+        "cicd.pipeline.task.run.id": String(job.id),
+        "groundcover.ci.step.name": step.name,
+        "groundcover.ci.step.number": step.number,
       });
       expect(span.attributes).not.toHaveProperty(["cicd.pipeline.task.run.result"]);
     });
 
-    it("gives a test report its job's task identity instead of github.job.* and run keys", () => {
-      const job = aJobContext({ steps: [aStep()] });
+    it("names a step's log record like its span", () => {
+      const step = aStep();
+      const job = aJobContext({ steps: [step] });
 
-      const { report } = exportRun("canonical", aWorkflowRun(), job);
+      const { logs } = exportRun("canonical", { job, jobLog: aLogLineDuring(step, "hello") });
 
-      expect(report.attributes).toMatchObject({
+      expect(logs.find((log) => log.body === "hello")?.attributes).toEqual({
         "cicd.pipeline.task.name": job.name,
-        "cicd.pipeline.task.run.id": job.id,
+        "cicd.pipeline.task.run.id": String(job.id),
+        "groundcover.ci.step.name": step.name,
+        "groundcover.ci.step.number": step.number,
       });
-      for (const key of [
-        "github.job.id",
-        "github.job.name",
-        "github.run_id",
-        "github.head_sha",
-        "github.head_branch",
-      ]) {
-        expect(report.attributes).not.toHaveProperty([key]);
-      }
     });
 
-    it("names a test case with test.case.* and test.suite.name, keeping the gaps", () => {
+    it("names the job's own log record with its task keys", () => {
+      const job = aJobContext({ steps: [aStep()] });
+
+      const { logs } = exportRun("canonical", { job, jobLog: "2001-01-01T00:00:00.0000000Z outside any step" });
+
+      expect(logs.find((log) => log.body === "outside any step")?.attributes).toEqual({
+        "cicd.pipeline.task.name": job.name,
+        "cicd.pipeline.task.run.id": String(job.id),
+        "cicd.pipeline.task.run.result": "success",
+        "cicd.pipeline.task.run.url.full": job.html_url,
+      });
+    });
+
+    it("describes a test report with its job's task identity and groundcover.ci.tests.* rollups", () => {
+      const job = aJobContext({ steps: [aStep()] });
+      const report = {
+        name: aPackageName(),
+        cases: [aTestCase({ status: "passed" }), aTestCase({ status: "failed" })],
+      };
+
+      const { report: span } = exportRun("canonical", { job, reports: [report] });
+
+      expect(span.attributes).toMatchObject({
+        "cicd.pipeline.task.name": job.name,
+        "cicd.pipeline.task.run.id": String(job.id),
+        "groundcover.ci.test_report.name": report.name,
+        "groundcover.ci.tests.total": 2,
+        "groundcover.ci.tests.passed": 1,
+        "groundcover.ci.tests.failed": 1,
+        "test.suite.run.status": "failure",
+      });
+    });
+
+    it("names a test case with test.case.* and test.suite.name, and its gaps with groundcover.ci.test.*", () => {
       const job = aJobContext({ steps: [aStep()] });
       const passed = aTestCase({ status: "passed" });
       const failed = aTestCase({ status: "failed", message: "boom" });
 
-      const exported = exportRun("canonical", aWorkflowRun(), job, [{ name: aPackageName(), cases: [passed, failed] }]);
+      const exported = exportRun("canonical", { job, reports: [{ name: aPackageName(), cases: [passed, failed] }] });
 
-      const passedSpan = exported.testCase(passed.name);
-      expect(passedSpan.attributes).toMatchObject({
+      expect(exported.spanNamed(passed.name).attributes).toEqual({
+        "groundcover.ci.level": "test",
+        "groundcover.ci.conclusion": "success",
+        "cicd.pipeline.task.name": job.name,
+        "cicd.pipeline.task.run.id": String(job.id),
         "test.case.name": `${passed.classname}.${passed.name}`,
         "test.case.result.status": "pass",
         "test.suite.name": passed.suite,
-        "test.classname": passed.classname,
-        "test.status": passed.status,
-        "test.leaf": passed.leaf,
-        "test.collateral": passed.collateral,
-        "cicd.pipeline.task.name": job.name,
-        "cicd.pipeline.task.run.id": job.id,
+        "groundcover.ci.test.status": "passed",
+        "groundcover.ci.test.classname": passed.classname,
+        "groundcover.ci.test.leaf": passed.leaf,
+        "groundcover.ci.test.collateral": passed.collateral,
       });
-      for (const key of [
-        "test.suite",
-        "github.job.id",
-        "github.job.name",
-        "github.run_id",
-        "github.head_sha",
-        "github.head_branch",
-      ]) {
-        expect(passedSpan.attributes).not.toHaveProperty([key]);
-      }
-      expect(exported.testCase(failed.name).attributes["test.case.result.status"]).toBe("fail");
+      expect(exported.spanNamed(failed.name).attributes).toMatchObject({
+        "test.case.result.status": "fail",
+        "groundcover.ci.test.status": "failed",
+        "groundcover.ci.test.failure.message": "boom",
+      });
+    });
+
+    it("leaves a skipped test without a semconv result status", () => {
+      const skipped = aTestCase({ status: "skipped" });
+
+      const exported = exportRun("canonical", { reports: [{ name: aPackageName(), cases: [skipped] }] });
+
+      expect(exported.spanNamed(skipped.name).attributes).not.toHaveProperty(["test.case.result.status"]);
     });
 
     it("names a failed test's log record like its span", () => {
       const job = aJobContext({ steps: [aStep()] });
       const failed = aTestCase({ status: "failed", message: "boom" });
 
-      exportRun("canonical", aWorkflowRun(), job, [{ name: aPackageName(), cases: [failed] }]);
+      const { logs } = exportRun("canonical", { job, reports: [{ name: aPackageName(), cases: [failed] }] });
 
-      const attributes = emit.mock.calls.map(([record]) => record.attributes).find((a) => a["test.status"]);
-      expect(attributes).toMatchObject({
+      expect(logs.find((log) => log.attributes["test.case.name"])?.attributes).toEqual({
+        "cicd.pipeline.task.name": job.name,
+        "cicd.pipeline.task.run.id": String(job.id),
         "test.case.name": `${failed.classname}.${failed.name}`,
         "test.suite.name": failed.suite,
-        "cicd.pipeline.task.name": job.name,
-        "cicd.pipeline.task.run.id": job.id,
+        "groundcover.ci.test.status": "failed",
+        "groundcover.ci.test.classname": failed.classname,
       });
-      expect(attributes).not.toHaveProperty(["test.suite"]);
-      expect(attributes).not.toHaveProperty(["github.job.id"]);
-      expect(attributes).not.toHaveProperty(["github.job.name"]);
+    });
+
+    it("marks timed-out runs, jobs and steps as errors", () => {
+      const step = aStep({ conclusion: "timed_out" });
+
+      const exported = exportRun("canonical", {
+        run: aWorkflowRun({ conclusion: "timed_out" }),
+        job: aJobContext({ conclusion: "timed_out", steps: [step] }),
+      });
+
+      expect(exported.run.status.code).toBe(SpanStatusCode.ERROR);
+      expect(exported.job.status.code).toBe(SpanStatusCode.ERROR);
+      expect(exported.step.status.code).toBe(SpanStatusCode.ERROR);
     });
   });
 
   describe("on every span, in either mode", () => {
     it.each<AttributeNames>(["both", "canonical"])("marks each span's level (%s)", (attributeNames) => {
-      const exported = exportRun(attributeNames);
-      const testCase = exporter.getFinishedSpans().find((s) => s.attributes["test.status"]);
+      const testCase = aTestCase();
+
+      const exported = exportRun(attributeNames, { reports: [{ name: aPackageName(), cases: [testCase] }] });
 
       expect(exported.run.attributes["groundcover.ci.level"]).toBe("run");
       expect(exported.queue.attributes["groundcover.ci.level"]).toBe("queue");
       expect(exported.job.attributes["groundcover.ci.level"]).toBe("job");
       expect(exported.step.attributes["groundcover.ci.level"]).toBe("step");
       expect(exported.report.attributes["groundcover.ci.level"]).toBe("test_report");
-      expect(testCase?.attributes["groundcover.ci.level"]).toBe("test");
+      expect(exported.spanNamed(testCase.name).attributes["groundcover.ci.level"]).toBe("test");
+    });
+
+    it("concludes the Queued span as a success", () => {
+      const { queue } = exportRun("canonical");
+
+      expect(queue.attributes["groundcover.ci.conclusion"]).toBe("success");
     });
 
     it.each([
@@ -282,7 +418,7 @@ describe("CI attribute names", () => {
       { status: "completed", conclusion: "cancelled", expected: "cancelled" },
       { status: "completed", conclusion: "skipped", expected: "skipped" },
     ] as const)("gives a run with $status/$conclusion the conclusion $expected", ({ status, conclusion, expected }) => {
-      const { run } = exportRun("canonical", aWorkflowRun({ status, conclusion }));
+      const { run } = exportRun("canonical", { run: aWorkflowRun({ status, conclusion }) });
 
       expect(run.attributes["groundcover.ci.conclusion"]).toBe(expected);
     });
@@ -294,7 +430,7 @@ describe("CI attribute names", () => {
       { conclusion: "cancelled", expected: "cancelled" },
       { conclusion: "skipped", expected: "skipped" },
     ] as const)("gives a job that ended $conclusion the conclusion $expected", ({ conclusion, expected }) => {
-      const { job } = exportRun("canonical", aWorkflowRun(), aJobContext({ conclusion, steps: [aStep()] }));
+      const { job } = exportRun("canonical", { job: aJobContext({ conclusion, steps: [aStep()] }) });
 
       expect(job.attributes["groundcover.ci.conclusion"]).toBe(expected);
     });
@@ -303,9 +439,10 @@ describe("CI attribute names", () => {
     it.each([
       { conclusion: "success", expected: "success" },
       { conclusion: "failure", expected: "failure" },
+      { conclusion: "timed_out", expected: "timed_out" },
       { conclusion: "cancelled", expected: "cancelled" },
     ] as const)("gives a step that ended $conclusion the conclusion $expected", ({ conclusion, expected }) => {
-      const { step } = exportRun("canonical", aWorkflowRun(), aJobContext({ steps: [aStep({ conclusion })] }));
+      const { step } = exportRun("canonical", { job: aJobContext({ steps: [aStep({ conclusion })] }) });
 
       expect(step.attributes["groundcover.ci.conclusion"]).toBe(expected);
     });
@@ -318,11 +455,9 @@ describe("CI attribute names", () => {
     ] as const)("gives a $status test the conclusion $expected", ({ status, expected }) => {
       const testCase = aTestCase({ status });
 
-      const exported = exportRun("canonical", aWorkflowRun(), aJobContext({ steps: [aStep()] }), [
-        { name: aPackageName(), cases: [testCase] },
-      ]);
+      const exported = exportRun("canonical", { reports: [{ name: aPackageName(), cases: [testCase] }] });
 
-      expect(exported.testCase(testCase.name).attributes["groundcover.ci.conclusion"]).toBe(expected);
+      expect(exported.spanNamed(testCase.name).attributes["groundcover.ci.conclusion"]).toBe(expected);
     });
 
     it.each([
@@ -333,48 +468,63 @@ describe("CI attribute names", () => {
       },
       { name: "an error", cases: () => [aTestCase({ status: "error" })], expected: "failure" },
       {
-        name: "only passes and skips",
+        name: "passes and skips",
         cases: () => [aTestCase({ status: "passed" }), aTestCase({ status: "skipped" })],
         expected: "success",
       },
       { name: "only skips", cases: () => [aTestCase({ status: "skipped" })], expected: "skipped" },
     ])("gives a test report with $name the conclusion $expected", ({ cases, expected }) => {
-      const { report } = exportRun("canonical", aWorkflowRun(), aJobContext({ steps: [aStep()] }), [
-        { name: aPackageName(), cases: cases() },
-      ]);
+      const { report } = exportRun("canonical", { reports: [{ name: aPackageName(), cases: cases() }] });
 
       expect(report.attributes["groundcover.ci.conclusion"]).toBe(expected);
     });
   });
 
   describe("in both mode", () => {
-    it("keeps every old run key beside the canonical ones", () => {
+    it("keeps the old run keys beside the canonical ones", () => {
       const pr = aPullRequest();
-      const run = aWorkflowRun({ pull_requests: [pr] });
+      const run = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
 
-      const { run: span } = exportRun("both", run);
+      const { run: span } = exportRun("both", {
+        run,
+        prLabels: { [pr.number]: ["a-label"] },
+        testResults: aTestResultsSummary(),
+      });
 
       expect(span.attributes).toMatchObject({
-        "vcs.ref.head.name": run.head_branch,
+        "vcs.ref.base.name": pr.base.ref,
+        "groundcover.ci.run.actor": run.actor?.login,
+        "cicd.pipeline.name": run.name,
+        "cicd.pipeline.run.id": String(run.id),
         "github.workflow": run.name,
         "github.run_id": run.id,
+        "github.run_attempt": run.run_attempt,
+        "github.event": run.event,
         "github.html_url": run.html_url,
         "github.status": run.status,
         "github.conclusion": run.conclusion,
         "github.head_branch": run.head_branch,
         "github.head_sha": run.head_sha,
+        "github.head_ref": pr.head.ref,
         "github.base_ref": pr.base.ref,
         "github.base_sha": pr.base.sha,
+        "github.actor": run.actor?.login,
+        "github.head_commit.message": run.head_commit?.message,
+        "github.pull_requests.0.number": pr.number,
+        "github.pull_requests.0.labels": ["a-label"],
+        "test.total": expect.any(Number),
+        error: false,
       });
     });
 
-    it("keeps every old job key beside the canonical ones", () => {
+    it("keeps the old job keys beside the canonical ones", () => {
+      const annotation = anAnnotation();
       const job = aJobContext({ steps: [aStep()] });
 
-      const { job: span } = exportRun("both", aWorkflowRun(), job);
+      const { job: span } = exportRun("both", { job, annotations: [annotation] });
 
       expect(span.attributes).toMatchObject({
-        "groundcover.ci.queue_seconds": expect.any(Number),
+        "groundcover.ci.runner.labels": job.labels.join(", "),
         "github.job.id": job.id,
         "github.job.name": job.name,
         "github.job.html_url": job.html_url,
@@ -383,25 +533,39 @@ describe("CI attribute names", () => {
         "github.job.runner_id": job.runner_id,
         "github.job.workflow_name": job.workflow_name,
         "github.job.run_id": job.run_id,
+        "github.job.run_attempt": job.run_attempt,
         "github.job.head_branch": job.head_branch,
         "github.job.head_sha": job.head_sha,
+        "github.job.labels": job.labels.join(", "),
+        "github.job.created_at": job.created_at,
         "github.conclusion": job.conclusion,
+        "github.job.annotations.0.message": annotation.message,
+        error: false,
       });
     });
 
-    it("keeps the step's own result in cicd.pipeline.task.run.result", () => {
+    it("keeps the step's own result in cicd.pipeline.task.run.result and its github.job.step.* keys", () => {
       const step = aStep({ conclusion: "failure" });
 
-      const { step: span } = exportRun("both", aWorkflowRun(), aJobContext({ steps: [step] }));
+      const { step: span } = exportRun("both", { job: aJobContext({ steps: [step] }) });
 
-      expect(span.attributes["cicd.pipeline.task.run.result"]).toBe("failure");
+      expect(span.attributes).toMatchObject({
+        "groundcover.ci.step.name": step.name,
+        "cicd.pipeline.task.run.result": "failure",
+        "github.job.step.name": step.name,
+        "github.job.step.number": step.number,
+        "github.job.step.conclusion": step.conclusion,
+        "github.job.step.status": step.status,
+      });
     });
 
     it("keeps the old test report and test case keys beside the canonical ones", () => {
       const job = aJobContext({ steps: [aStep()] });
-      const testCase = aTestCase();
+      const report = { name: aPackageName(), cases: [aTestCase()] };
+      const testCase = report.cases[0];
+      if (!testCase) throw new Error("no test case");
 
-      const exported = exportRun("both", aWorkflowRun(), job, [{ name: aPackageName(), cases: [testCase] }]);
+      const exported = exportRun("both", { job, reports: [report] });
 
       const oldContext = {
         "github.job.id": job.id,
@@ -411,27 +575,49 @@ describe("CI attribute names", () => {
         "github.head_sha": job.head_sha,
         "github.head_branch": job.head_branch,
       };
-      expect(exported.report.attributes).toMatchObject({ "cicd.pipeline.task.run.id": job.id, ...oldContext });
-      expect(exported.testCase(testCase.name).attributes).toMatchObject({
+      expect(exported.report.attributes).toMatchObject({
+        "groundcover.ci.test_report.name": report.name,
+        "test.report": report.name,
+        "test.total": 1,
+        ...oldContext,
+      });
+      expect(exported.spanNamed(testCase.name).attributes).toMatchObject({
         "test.case.name": `${testCase.classname}.${testCase.name}`,
-        "test.suite.name": testCase.suite,
+        "groundcover.ci.test.status": testCase.status,
+        "test.name": testCase.name,
         "test.suite": testCase.suite,
+        "test.classname": testCase.classname,
+        "test.status": testCase.status,
+        "test.duration_ms": Math.round(testCase.timeSeconds * 1000),
+        "test.leaf": testCase.leaf,
+        "test.collateral": testCase.collateral,
         ...oldContext,
       });
     });
 
-    it("keeps the old keys on a failed test's log record", () => {
-      const job = aJobContext({ steps: [aStep()] });
+    it("keeps the old keys on log records", () => {
+      const step = aStep();
+      const job = aJobContext({ steps: [step] });
       const failed = aTestCase({ status: "failed", message: "boom" });
 
-      exportRun("both", aWorkflowRun(), job, [{ name: aPackageName(), cases: [failed] }]);
+      const { logs } = exportRun("both", {
+        job,
+        reports: [{ name: aPackageName(), cases: [failed] }],
+        jobLog: aLogLineDuring(step, "hello"),
+      });
 
-      const attributes = emit.mock.calls.map(([record]) => record.attributes).find((a) => a["test.status"]);
-      expect(attributes).toMatchObject({
-        "test.case.name": `${failed.classname}.${failed.name}`,
+      expect(logs.find((log) => log.attributes["test.case.name"])?.attributes).toMatchObject({
+        "test.name": failed.name,
         "test.suite": failed.suite,
+        "test.status": failed.status,
         "github.job.id": job.id,
         "github.job.name": job.name,
+      });
+      expect(logs.find((log) => log.body === "hello")?.attributes).toMatchObject({
+        "groundcover.ci.step.name": step.name,
+        "github.job.id": job.id,
+        "github.job.name": job.name,
+        "github.job.step.name": step.name,
       });
     });
   });

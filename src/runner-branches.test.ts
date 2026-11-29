@@ -685,9 +685,7 @@ describe("run branch coverage", () => {
       { mocked: true },
       {
         prNumber: 8,
-        body: expect.stringContaining(
-          "duration=Last+6+hours&filters=%255B%2522github.pull_requests.1.number%253A8%2522%255D",
-        ),
+        body: expect.stringContaining("duration=Last+6+hours&filters=%255B%2522vcs.change.id%253A8%2522%255D"),
       },
     );
   });
@@ -722,7 +720,7 @@ describe("run branch coverage", () => {
       {
         prNumber: 10,
         body: expect.stringContaining(
-          "https://gc.example.com/custom/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.0.number%253A10%2522%255D",
+          "https://gc.example.com/custom/traces?duration=Last+6+hours&filters=%255B%2522vcs.change.id%253A10%2522%255D",
         ),
       },
     );
@@ -914,24 +912,24 @@ describe("buildTracesUrl", () => {
 });
 
 describe("buildPrTracesUrl", () => {
-  it("adds PR filter query to traces URL", () => {
-    expect(buildPrTracesUrl("https://app.groundcover.com", 0, 123, { duration: "Last 6 hours" })).toBe(
-      "https://app.groundcover.com/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.0.number%253A123%2522%255D",
+  it("filters the traces URL on the change id", () => {
+    expect(buildPrTracesUrl("https://app.groundcover.com", 123, { duration: "Last 6 hours" })).toBe(
+      "https://app.groundcover.com/traces?duration=Last+6+hours&filters=%255B%2522vcs.change.id%253A123%2522%255D",
     );
-    expect(buildPrTracesUrl("https://gc.example.com/custom/", 2, 7, { duration: "Last 6 hours" })).toBe(
-      "https://gc.example.com/custom/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.2.number%253A7%2522%255D",
+    expect(buildPrTracesUrl("https://gc.example.com/custom/", 7, { duration: "Last 6 hours" })).toBe(
+      "https://gc.example.com/custom/traces?duration=Last+6+hours&filters=%255B%2522vcs.change.id%253A7%2522%255D",
     );
   });
 
   it("adds optional backend and tenant parameters", () => {
     expect(
-      buildPrTracesUrl("https://app.groundcover.com", 0, 20700, {
+      buildPrTracesUrl("https://app.groundcover.com", 20700, {
         duration: "Last 6 hours",
         backendId: "groundcover",
         tenantUUID: "a038dbeb-8971-33fa-aede-b11ad2731d36",
       }),
     ).toBe(
-      "https://app.groundcover.com/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.0.number%253A20700%2522%255D&backendId=groundcover&tenantUUID=a038dbeb-8971-33fa-aede-b11ad2731d36",
+      "https://app.groundcover.com/traces?duration=Last+6+hours&filters=%255B%2522vcs.change.id%253A20700%2522%255D&backendId=groundcover&tenantUUID=a038dbeb-8971-33fa-aede-b11ad2731d36",
     );
   });
 });
@@ -1156,16 +1154,16 @@ describe("run context on the resource", () => {
       "groundcover.ci.default_branch": defaultBranch,
       "cicd.pipeline.name": workflowRun.name,
       "cicd.pipeline.workflowRun.id": workflowRun.id,
-      "github.run_attempt": workflowRun.run_attempt,
-      "github.event": workflowRun.event,
+      "groundcover.ci.run.attempt": workflowRun.run_attempt,
+      "groundcover.ci.run.trigger": workflowRun.event,
       "vcs.ref.head.name": workflowRun.head_branch,
       "vcs.ref.head.revision": workflowRun.head_sha,
       "vcs.change.id": String(pr.number),
     });
-    expect(resource()).not.toHaveProperty(["github.repository"]);
+    expect(Object.keys(resource()).filter((key) => key.startsWith("github."))).toEqual([]);
   });
 
-  it("keeps github.repository on the resource by default", async () => {
+  it("keeps github.repository on the resource in both mode, the default", async () => {
     github.context.payload = { repository: { default_branch: "main" } };
     const workflowRun = aWorkflowRun();
     getWorkflowRun.mockResolvedValue(workflowRun);
