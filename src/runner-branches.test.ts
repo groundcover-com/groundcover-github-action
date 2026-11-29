@@ -1150,13 +1150,13 @@ describe("run context on the resource", () => {
       "vcs.owner.name": workflowRun.repository.owner.login,
       "vcs.repository.name": workflowRun.repository.name,
       "vcs.repository.url.full": workflowRun.repository.html_url,
-      "groundcover.ci.provider": "github_actions",
-      "groundcover.ci.default_branch": defaultBranch,
+      "cicd.system.name": "github_actions",
+      "cicd.default_branch": defaultBranch,
       "cicd.pipeline.name": workflowRun.name,
       "cicd.pipeline.workflowRun.id": workflowRun.id,
-      "groundcover.ci.run.attempt": workflowRun.run_attempt,
-      "groundcover.ci.run.trigger": "pull_request",
-      "groundcover.ci.run.provider_event": "pull_request",
+      "cicd.pipeline.run.attempt": workflowRun.run_attempt,
+      "cicd.pipeline.run.trigger": "pull_request",
+      "cicd.pipeline.run.provider_event": "pull_request",
       "vcs.ref.head.name": workflowRun.head_branch,
       "vcs.ref.head.revision": workflowRun.head_sha,
       "vcs.change.id": String(pr.number),
@@ -1197,8 +1197,8 @@ describe("run context on the resource", () => {
     await run();
 
     expect(resource()).toMatchObject({
-      "groundcover.ci.run.trigger": trigger,
-      "groundcover.ci.run.provider_event": event,
+      "cicd.pipeline.run.trigger": trigger,
+      "cicd.pipeline.run.provider_event": event,
     });
   });
 
@@ -1226,7 +1226,7 @@ describe("run context on the resource", () => {
 
     await run();
 
-    expect(resource()["groundcover.ci.default_branch"]).toBe(defaultBranch);
+    expect(resource()["cicd.default_branch"]).toBe(defaultBranch);
   });
 
   it("exports without a default branch when the repository can't be read", async () => {
@@ -1242,7 +1242,7 @@ describe("run context on the resource", () => {
     await run();
 
     expect(core.setFailed).not.toHaveBeenCalled();
-    expect(resource()).not.toHaveProperty(["groundcover.ci.default_branch"]);
+    expect(resource()).not.toHaveProperty(["cicd.default_branch"]);
   });
 
   it.each(["both", "canonical"])("traces the run with attributeNames %s", async (attributeNames) => {

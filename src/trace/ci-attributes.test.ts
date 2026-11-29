@@ -154,7 +154,7 @@ describe("CI attribute names", () => {
       expect(keys.filter((key) => key.startsWith("github."))).toEqual([]);
     });
 
-    it("describes the run with cicd.* and vcs.* keys and generic groundcover.ci.* ones", () => {
+    it("describes the run with cicd.* and vcs.* keys and generic cicd.* ones", () => {
       const pr = aPullRequest();
       const labels = ["first-label", "second-label"];
       const run = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
@@ -169,16 +169,16 @@ describe("CI attribute names", () => {
         "vcs.ref.base.revision": pr.base.sha,
         "vcs.change.id": String(pr.number),
         "vcs.change.title": run.display_title,
-        "groundcover.ci.run.origin": "ci",
-        "groundcover.ci.run.number": run.run_number,
-        "groundcover.ci.run.actor": run.actor?.login,
-        "groundcover.ci.run.triggering_actor": run.triggering_actor?.login,
-        "groundcover.ci.pipeline.file": run.path,
-        "groundcover.ci.commit.message": run.head_commit?.message,
-        "groundcover.ci.commit.author.name": run.head_commit?.author?.name,
-        "groundcover.ci.commit.author.email": run.head_commit?.author?.email,
-        "groundcover.ci.commit.timestamp": run.head_commit?.timestamp,
-        "groundcover.ci.change.labels": labels,
+        "cicd.pipeline.run.origin": "ci",
+        "cicd.pipeline.run.number": run.run_number,
+        "cicd.pipeline.run.actor": run.actor?.login,
+        "cicd.pipeline.run.triggering_actor": run.triggering_actor?.login,
+        "cicd.pipeline.file": run.path,
+        "cicd.commit.message": run.head_commit?.message,
+        "cicd.commit.author.name": run.head_commit?.author?.name,
+        "cicd.commit.author.email": run.head_commit?.author?.email,
+        "cicd.commit.timestamp": run.head_commit?.timestamp,
+        "cicd.change.labels": labels,
       });
     });
 
@@ -195,19 +195,19 @@ describe("CI attribute names", () => {
       expect(run.attributes).not.toHaveProperty(["vcs.change.title"]);
     });
 
-    it("rolls the run's test results up under groundcover.ci.tests.*", () => {
+    it("rolls the run's test results up under cicd.tests.*", () => {
       const testResults = aTestResultsSummary();
 
       const { run } = exportRun("canonical", { testResults });
 
       expect(run.attributes).toMatchObject({
-        "groundcover.ci.tests.suites": testResults.suites,
-        "groundcover.ci.tests.total": testResults.total,
-        "groundcover.ci.tests.passed": testResults.passed,
-        "groundcover.ci.tests.failed": testResults.failed,
-        "groundcover.ci.tests.skipped": testResults.skipped,
-        "groundcover.ci.tests.errors": testResults.errors,
-        "groundcover.ci.tests.duration": testResults.duration,
+        "cicd.tests.suites": testResults.suites,
+        "cicd.tests.total": testResults.total,
+        "cicd.tests.passed": testResults.passed,
+        "cicd.tests.failed": testResults.failed,
+        "cicd.tests.skipped": testResults.skipped,
+        "cicd.tests.errors": testResults.errors,
+        "cicd.tests.duration": testResults.duration,
       });
     });
 
@@ -223,7 +223,7 @@ describe("CI attribute names", () => {
         "cicd.pipeline.task.run.url.full": job.html_url,
         "cicd.worker.id": String(job.runner_id),
         "cicd.worker.name": job.runner_name,
-        "groundcover.ci.runner.labels": "ubuntu-latest, x64",
+        "cicd.worker.labels": "ubuntu-latest, x64",
       });
     });
 
@@ -238,7 +238,7 @@ describe("CI attribute names", () => {
 
       const { job: span } = exportRun("canonical", { job });
 
-      expect(span.attributes["groundcover.ci.queue_seconds"]).toBe(waitSeconds);
+      expect(span.attributes["cicd.pipeline.task.queue_seconds"]).toBe(waitSeconds);
     });
 
     it("sends the job's annotations as log records on its span, at their severity", () => {
@@ -263,7 +263,7 @@ describe("CI attribute names", () => {
       });
     });
 
-    it("identifies a step with groundcover.ci.step.* and gives it its job's task identity", () => {
+    it("identifies a step with cicd.pipeline.task.step.* and gives it its job's task identity", () => {
       const step = aStep();
       const job = aJobContext({ steps: [step] });
 
@@ -272,8 +272,8 @@ describe("CI attribute names", () => {
       expect(span.attributes).toMatchObject({
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
-        "groundcover.ci.step.name": step.name,
-        "groundcover.ci.step.number": step.number,
+        "cicd.pipeline.task.step.name": step.name,
+        "cicd.pipeline.task.step.number": step.number,
       });
       expect(span.attributes).not.toHaveProperty(["cicd.pipeline.task.run.result"]);
     });
@@ -287,8 +287,8 @@ describe("CI attribute names", () => {
       expect(logs.find((log) => log.body === "hello")?.attributes).toEqual({
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
-        "groundcover.ci.step.name": step.name,
-        "groundcover.ci.step.number": step.number,
+        "cicd.pipeline.task.step.name": step.name,
+        "cicd.pipeline.task.step.number": step.number,
       });
     });
 
@@ -305,7 +305,7 @@ describe("CI attribute names", () => {
       });
     });
 
-    it("describes a test report with its job's task identity and groundcover.ci.tests.* rollups", () => {
+    it("describes a test report with its job's task identity and cicd.tests.* rollups", () => {
       const job = aJobContext({ steps: [aStep()] });
       const report = {
         name: aPackageName(),
@@ -317,15 +317,15 @@ describe("CI attribute names", () => {
       expect(span.attributes).toMatchObject({
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
-        "groundcover.ci.test_report.name": report.name,
-        "groundcover.ci.tests.total": 2,
-        "groundcover.ci.tests.passed": 1,
-        "groundcover.ci.tests.failed": 1,
+        "cicd.test_report.name": report.name,
+        "cicd.tests.total": 2,
+        "cicd.tests.passed": 1,
+        "cicd.tests.failed": 1,
         "test.suite.run.status": "failure",
       });
     });
 
-    it("names a test case with test.case.* and test.suite.name, and its gaps with groundcover.ci.test.*", () => {
+    it("names a test case with test.case.* and test.suite.name, and its gaps with cicd.test.*", () => {
       const job = aJobContext({ steps: [aStep()] });
       const passed = aTestCase({ status: "passed" });
       const failed = aTestCase({ status: "failed", message: "boom" });
@@ -333,22 +333,22 @@ describe("CI attribute names", () => {
       const exported = exportRun("canonical", { job, reports: [{ name: aPackageName(), cases: [passed, failed] }] });
 
       expect(exported.spanNamed(passed.name).attributes).toEqual({
-        "groundcover.ci.level": "test",
-        "groundcover.ci.conclusion": "success",
+        "cicd.level": "test",
+        "cicd.conclusion": "success",
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
         "test.case.name": `${passed.classname}.${passed.name}`,
         "test.case.result.status": "pass",
         "test.suite.name": passed.suite,
-        "groundcover.ci.test.status": "passed",
-        "groundcover.ci.test.classname": passed.classname,
-        "groundcover.ci.test.leaf": passed.leaf,
-        "groundcover.ci.test.collateral": passed.collateral,
+        "cicd.test.status": "passed",
+        "cicd.test.classname": passed.classname,
+        "cicd.test.leaf": passed.leaf,
+        "cicd.test.collateral": passed.collateral,
       });
       expect(exported.spanNamed(failed.name).attributes).toMatchObject({
         "test.case.result.status": "fail",
-        "groundcover.ci.test.status": "failed",
-        "groundcover.ci.test.failure.message": "boom",
+        "cicd.test.status": "failed",
+        "cicd.test.failure.message": "boom",
       });
     });
 
@@ -371,8 +371,8 @@ describe("CI attribute names", () => {
         "cicd.pipeline.task.run.id": String(job.id),
         "test.case.name": `${failed.classname}.${failed.name}`,
         "test.suite.name": failed.suite,
-        "groundcover.ci.test.status": "failed",
-        "groundcover.ci.test.classname": failed.classname,
+        "cicd.test.status": "failed",
+        "cicd.test.classname": failed.classname,
       });
     });
 
@@ -396,18 +396,18 @@ describe("CI attribute names", () => {
 
       const exported = exportRun(attributeNames, { reports: [{ name: aPackageName(), cases: [testCase] }] });
 
-      expect(exported.run.attributes["groundcover.ci.level"]).toBe("run");
-      expect(exported.queue.attributes["groundcover.ci.level"]).toBe("queue");
-      expect(exported.job.attributes["groundcover.ci.level"]).toBe("job");
-      expect(exported.step.attributes["groundcover.ci.level"]).toBe("step");
-      expect(exported.report.attributes["groundcover.ci.level"]).toBe("test_report");
-      expect(exported.spanNamed(testCase.name).attributes["groundcover.ci.level"]).toBe("test");
+      expect(exported.run.attributes["cicd.level"]).toBe("run");
+      expect(exported.queue.attributes["cicd.level"]).toBe("queue");
+      expect(exported.job.attributes["cicd.level"]).toBe("job");
+      expect(exported.step.attributes["cicd.level"]).toBe("step");
+      expect(exported.report.attributes["cicd.level"]).toBe("test_report");
+      expect(exported.spanNamed(testCase.name).attributes["cicd.level"]).toBe("test");
     });
 
     it("concludes the Queued span as a success", () => {
       const { queue } = exportRun("canonical");
 
-      expect(queue.attributes["groundcover.ci.conclusion"]).toBe("success");
+      expect(queue.attributes["cicd.conclusion"]).toBe("success");
     });
 
     it.each([
@@ -420,7 +420,7 @@ describe("CI attribute names", () => {
     ] as const)("gives a run with $status/$conclusion the conclusion $expected", ({ status, conclusion, expected }) => {
       const { run } = exportRun("canonical", { run: aWorkflowRun({ status, conclusion }) });
 
-      expect(run.attributes["groundcover.ci.conclusion"]).toBe(expected);
+      expect(run.attributes["cicd.conclusion"]).toBe(expected);
     });
 
     it.each([
@@ -432,7 +432,7 @@ describe("CI attribute names", () => {
     ] as const)("gives a job that ended $conclusion the conclusion $expected", ({ conclusion, expected }) => {
       const { job } = exportRun("canonical", { job: aJobContext({ conclusion, steps: [aStep()] }) });
 
-      expect(job.attributes["groundcover.ci.conclusion"]).toBe(expected);
+      expect(job.attributes["cicd.conclusion"]).toBe(expected);
     });
 
     // A skipped step exports no span.
@@ -444,7 +444,7 @@ describe("CI attribute names", () => {
     ] as const)("gives a step that ended $conclusion the conclusion $expected", ({ conclusion, expected }) => {
       const { step } = exportRun("canonical", { job: aJobContext({ steps: [aStep({ conclusion })] }) });
 
-      expect(step.attributes["groundcover.ci.conclusion"]).toBe(expected);
+      expect(step.attributes["cicd.conclusion"]).toBe(expected);
     });
 
     it.each([
@@ -457,7 +457,7 @@ describe("CI attribute names", () => {
 
       const exported = exportRun("canonical", { reports: [{ name: aPackageName(), cases: [testCase] }] });
 
-      expect(exported.spanNamed(testCase.name).attributes["groundcover.ci.conclusion"]).toBe(expected);
+      expect(exported.spanNamed(testCase.name).attributes["cicd.conclusion"]).toBe(expected);
     });
 
     it.each([
@@ -476,7 +476,7 @@ describe("CI attribute names", () => {
     ])("gives a test report with $name the conclusion $expected", ({ cases, expected }) => {
       const { report } = exportRun("canonical", { reports: [{ name: aPackageName(), cases: cases() }] });
 
-      expect(report.attributes["groundcover.ci.conclusion"]).toBe(expected);
+      expect(report.attributes["cicd.conclusion"]).toBe(expected);
     });
     it.each([
       { status: "completed", conclusion: "failure", expected: "failure" },
@@ -524,7 +524,7 @@ describe("CI attribute names", () => {
 
       expect(span.attributes).toMatchObject({
         "vcs.ref.base.name": pr.base.ref,
-        "groundcover.ci.run.actor": run.actor?.login,
+        "cicd.pipeline.run.actor": run.actor?.login,
         "cicd.pipeline.name": run.name,
         "cicd.pipeline.run.id": String(run.id),
         "github.workflow": run.name,
@@ -555,7 +555,7 @@ describe("CI attribute names", () => {
       const { job: span } = exportRun("both", { job, annotations: [annotation] });
 
       expect(span.attributes).toMatchObject({
-        "groundcover.ci.runner.labels": job.labels.join(", "),
+        "cicd.worker.labels": job.labels.join(", "),
         "github.job.id": job.id,
         "github.job.name": job.name,
         "github.job.html_url": job.html_url,
@@ -581,7 +581,7 @@ describe("CI attribute names", () => {
       const { step: span } = exportRun("both", { job: aJobContext({ steps: [step] }) });
 
       expect(span.attributes).toMatchObject({
-        "groundcover.ci.step.name": step.name,
+        "cicd.pipeline.task.step.name": step.name,
         "cicd.pipeline.task.run.result": "failure",
         "github.job.step.name": step.name,
         "github.job.step.number": step.number,
@@ -607,14 +607,14 @@ describe("CI attribute names", () => {
         "github.head_branch": job.head_branch,
       };
       expect(exported.report.attributes).toMatchObject({
-        "groundcover.ci.test_report.name": report.name,
+        "cicd.test_report.name": report.name,
         "test.report": report.name,
         "test.total": 1,
         ...oldContext,
       });
       expect(exported.spanNamed(testCase.name).attributes).toMatchObject({
         "test.case.name": `${testCase.classname}.${testCase.name}`,
-        "groundcover.ci.test.status": testCase.status,
+        "cicd.test.status": testCase.status,
         "test.name": testCase.name,
         "test.suite": testCase.suite,
         "test.classname": testCase.classname,
@@ -645,7 +645,7 @@ describe("CI attribute names", () => {
         "github.job.name": job.name,
       });
       expect(logs.find((log) => log.body === "hello")?.attributes).toMatchObject({
-        "groundcover.ci.step.name": step.name,
+        "cicd.pipeline.task.step.name": step.name,
         "github.job.id": job.id,
         "github.job.name": job.name,
         "github.job.step.name": step.name,
