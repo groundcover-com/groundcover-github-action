@@ -51533,6 +51533,10 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
         ...conclusionToAttributes("run", conclusion),
         ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),
         ...testResultsToAttributes(testResults, attributeNames),
+        // An unfinished run has no conclusion of its own; its finished jobs' failure still counts.
+        ...legacy(attributeNames, {
+            error: workflowRun.conclusion === "failure" || (workflowRun.conclusion === null && conclusion === "failure"),
+        }),
     };
     const activeContext = parentContext ?? ROOT_CONTEXT;
     const spanOptions = {
@@ -51652,7 +51656,6 @@ function legacyWorkflowRunAttributes(workflowRun, prLabels) {
         "github.actor": workflowRun.actor?.login,
         "github.triggering_actor": workflowRun.triggering_actor?.login,
         "github.repository": workflowRun.repository.full_name,
-        error: workflowRun.conclusion === "failure",
         ...prsToAttributes(workflowRun.pull_requests, workflowRun.repository.html_url, prLabels),
     };
 }
