@@ -7,9 +7,11 @@ import { ATTR_SERVICE_INSTANCE_ID } from "@opentelemetry/semantic-conventions/in
 import { findTestResultsSummary, summarizeTestCases } from "./test-results";
 import type { TestReport } from "./trace/test-trace";
 import { collectTestCasesFromArtifacts } from "./test-artifacts";
+import { type AttributeNames, parseAttributeNames, runContextToResource } from "./trace/run-context";
 import { traceWorkflowRun } from "./trace/workflow";
 import { createLoggerProvider, createTracerProvider, extractParentContext, stringToRecord } from "./tracer";
 import {
+  getDefaultBranch,
   getJobsAnnotations,
   getJobsLogs,
   getPRsLabels,
@@ -106,6 +108,23 @@ async function fetchGithubDetails(
   return { jobs, jobAnnotations, jobLogs, prLabels };
 }
 
+/** The event payload carries the default branch on most events; the API call covers the rest. */
+async function fetchDefaultBranch(token: string): Promise<string | undefined> {
+  const fromPayload = context.payload.repository?.["default_branch"] as string | undefined;
+  if (fromPayload) {
+    return fromPayload;
+  }
+  try {
+    return await getDefaultBranch(context, getOctokit(token));
+  } catch (error: unknown) {
+    if (isOctokitError(error)) {
+      core.info(`Failed to get the default branch: ${error.message}`);
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 function normalizeBaseUrl(url: string): string {
   return url.replace(/\/+$/, "");
 }
@@ -116,7 +135,7 @@ function buildTracesUrl(baseUrl: string): string {
 
 function buildPrTracesUrl(baseUrl: string, prNumber: number, options: TraceLinkOptions): string {
   const tracesUrl = buildTracesUrl(baseUrl);
-  const filterQuery = `github.pull_requests.0.number:${prNumber}`;
+  const filterQuery = `vcs.change.id:${prNumber}`;
   const filters = JSON.stringify([filterQuery]);
   const encodedFilters = encodeURIComponent(filters);
   const params = new URLSearchParams({ duration: options.duration, filters: encodedFilters });
@@ -204,6 +223,7 @@ async function run(): Promise<void> {
     const groundcoverDuration = core.getInput("groundcoverDuration") || "Last 6 hours";
     const groundcoverBackendId = core.getInput("groundcoverBackendId") || undefined;
     const groundcoverTenantUUID = core.getInput("groundcoverTenantUUID") || undefined;
+    const attributeNames: AttributeNames = parseAttributeNames(core.getInput("attributeNames"));
 
     if (apiKey) core.setSecret(apiKey);
     core.setSecret(resolvedOtlpHeaders);
@@ -251,6 +271,8 @@ async function run(): Promise<void> {
       (await findTestResultsSummary(testResultsGlob)) ??
       (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
 
+    const defaultBranch = await fetchDefaultBranch(ghToken);
+
     core.info(`Create tracer provider for ${otlpEndpoint}`);
     const attributes: Attributes = {
       [ATTR_SERVICE_NAME]: otelServiceName || workflowRun.name || `${workflowRun.workflow_id}`,
@@ -261,7 +283,7 @@ async function run(): Promise<void> {
         `${workflowRun.run_attempt ?? 1}`,
       ].join("/"),
       [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
-      "github.repository": workflowRun.repository.full_name,
+      ...runContextToResource(workflowRun, defaultBranch, attributeNames),
       source: "github-actions",
       workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
       "groundcover.github_action.name": "groundcover-github-action",
@@ -272,13 +294,16 @@ async function run(): Promise<void> {
     const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
 
     const hasLogs = exportLogs && Object.keys(jobLogs).length > 0;
+    const hasAnnotations = Object.values(jobAnnotations).some((annotations) => annotations.length > 0);
     // Failed test cases ship their output as span-correlated log records even
     // when job-log export is off, so those also need a logger provider.
     const hasFailedTestCases = allTestCases.some(
       (testCase) => testCase.status === "failed" || testCase.status === "error",
     );
     const loggerProvider =
-      hasLogs || hasFailedTestCases ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes) : undefined;
+      hasLogs || hasAnnotations || hasFailedTestCases
+        ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes)
+        : undefined;
 
     const parentContext = extractParentContext(traceparent);
 
@@ -292,6 +317,7 @@ async function run(): Promise<void> {
       testResults,
       jobLogs,
       testReportsByJobId,
+      attributeNames,
     );
 
     core.setOutput("traceId", traceId);

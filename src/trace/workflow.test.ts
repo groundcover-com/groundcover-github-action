@@ -244,7 +244,7 @@ describe("traceWorkflowRun", () => {
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.attributes["cicd.pipeline.name"]).toBe("CI");
-    expect(rootSpan?.attributes["cicd.pipeline.run.id"]).toBe(1000);
+    expect(rootSpan?.attributes["cicd.pipeline.run.id"]).toBe("1000");
     expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_ACTION_NAME]).toBe(CICD_PIPELINE_ACTION_NAME_VALUE_RUN);
     expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_RUN_URL_FULL]).toBe("https://github.com/o/r/actions/runs/1000");
     expect(rootSpan?.attributes["github.run_id"]).toBe(1000);

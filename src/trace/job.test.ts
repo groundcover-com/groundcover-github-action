@@ -348,7 +348,7 @@ describe("traceJob", () => {
 
     const spans = exporter.getFinishedSpans();
     expect(spans[0]?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_RESULT]).toBe(CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS);
-    expect(spans[0]?.attributes[ATTR_CICD_WORKER_ID]).toBe(1);
+    expect(spans[0]?.attributes[ATTR_CICD_WORKER_ID]).toBe("1");
     expect(spans[0]?.attributes[ATTR_CICD_WORKER_NAME]).toBe("runner-1");
     expect(spans[1]?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_RESULT]).toBe(CICD_PIPELINE_TASK_RUN_RESULT_VALUE_FAILURE);
     expect(spans[2]?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_RESULT]).toBe(
@@ -614,9 +614,11 @@ describe("traceJob", () => {
       expect.objectContaining({
         body: "setup line 1\nsetup line 2",
         attributes: {
-          [ATTR_CICD_PIPELINE_TASK_NAME]: "Set up job",
-          [ATTR_CICD_PIPELINE_TASK_RUN_ID]: "10:1",
+          [ATTR_CICD_PIPELINE_TASK_NAME]: "Build",
+          [ATTR_CICD_PIPELINE_TASK_RUN_ID]: "10",
           [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS,
+          "cicd.pipeline.task.step.name": "Set up job",
+          "cicd.pipeline.task.step.number": 1,
           "github.job.id": 10,
           "github.job.name": "Build",
           "github.job.step.name": "Set up job",
@@ -628,9 +630,11 @@ describe("traceJob", () => {
       expect.objectContaining({
         body: "npm line",
         attributes: {
-          [ATTR_CICD_PIPELINE_TASK_NAME]: "Run npm ci",
-          [ATTR_CICD_PIPELINE_TASK_RUN_ID]: "10:2",
+          [ATTR_CICD_PIPELINE_TASK_NAME]: "Build",
+          [ATTR_CICD_PIPELINE_TASK_RUN_ID]: "10",
           [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS,
+          "cicd.pipeline.task.step.name": "Run npm ci",
+          "cicd.pipeline.task.step.number": 2,
           "github.job.id": 10,
           "github.job.name": "Build",
           "github.job.step.name": "Run npm ci",

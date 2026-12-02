@@ -33942,6 +33942,18 @@ function getOctokit(token, options, ...additionalPlugins) {
  * @example unhandled
  */
 /**
+ * The source code file name that identifies the code unit as uniquely as possible (preferably an absolute file path). This attribute **MUST NOT** be used on the Profile signal since the data is already captured in 'message Function'. This constraint is imposed to prevent redundancy and maintain data integrity.
+ *
+ * @example "/usr/local/MyApplication/content_root/app/index.php"
+ */
+const ATTR_CODE_FILE_PATH = 'code.file.path';
+/**
+ * The line number in `code.file.path` best representing the operation. It **SHOULD** point within the code unit named in `code.function.name`. This attribute **MUST NOT** be used on the Profile signal since the data is already captured in 'message Line'. This constraint is imposed to prevent redundancy and maintain data integrity.
+ *
+ * @example 42
+ */
+const ATTR_CODE_LINE_NUMBER = 'code.line.number';
+/**
  * Describes a class of error the operation ended with.
  *
  * @example timeout
@@ -34237,27 +34249,6 @@ const CICD_PIPELINE_RUN_STATE_VALUE_PENDING = "pending";
  * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
  */
 const ATTR_CICD_PIPELINE_RUN_URL_FULL = 'cicd.pipeline.run.url.full';
-/**
- * The human readable name of a task within a pipeline. Task here most closely aligns with a [computing process](https://wikipedia.org/wiki/Pipeline_(computing)) in a pipeline. Other terms for tasks include commands, steps, and procedures.
- *
- * @example Run GoLang Linter
- * @example Go Build
- * @example go-test
- * @example deploy_binary
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-const ATTR_CICD_PIPELINE_TASK_NAME = 'cicd.pipeline.task.name';
-/**
- * The unique identifier of a task run within a pipeline.
- *
- * @example 12097
- *
- * @note For a given pipeline run and task, the `cicd.pipeline.task.run.id` **MUST** be unique within that run. For the same task across different runs of the same pipeline, the `cicd.pipeline.task.run.id` **MAY** remain the same, enabling correlation of `cicd.pipeline.task.run.result` values across multiple pipeline runs.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-const ATTR_CICD_PIPELINE_TASK_RUN_ID = 'cicd.pipeline.task.run.id';
 /**
  * The result of a task run.
  *
@@ -48420,6 +48411,10 @@ async function listAnnotations(context, octokit, checkRunId) {
         check_run_id: checkRunId,
     });
 }
+async function getDefaultBranch(context, octokit) {
+    const res = await octokit.rest.repos.get({ ...context.repo });
+    return res.data.default_branch;
+}
 async function getPRsLabels(context, octokit, prNumbers) {
     const labels = {};
     for (const prNumber of prNumbers) {
@@ -48568,6 +48563,110 @@ function reportName(cases, fileName) {
     const suites = new Set(cases.map((testCase) => testCase.suite).filter(Boolean));
     const onlySuite = suites.size === 1 ? [...suites][0] : undefined;
     return onlySuite ?? fileName.replace(/^.*\//, "").replace(/\.xml$/i, "");
+}
+
+const QUEUE_BRANCH = /^gh-readonly-queue\/(.+)\/pr-(\d+)-[0-9a-f]+$/;
+function parseAttributeNames(raw) {
+    if (raw === "" || raw === "both") {
+        return "both";
+    }
+    if (raw === "canonical") {
+        return "canonical";
+    }
+    throw new Error(`attributeNames must be "both" or "canonical", got "${raw}"`);
+}
+/** The old names, only in `both` mode. */
+function legacy(attributeNames, attributes) {
+    return attributeNames === "both" ? attributes : {};
+}
+/** `cicd.pipeline.task.*` always means the job, on every span and log record under it. */
+function taskIdentity(jobId, jobName) {
+    return { "cicd.pipeline.task.name": jobName, "cicd.pipeline.task.run.id": String(jobId) };
+}
+function toTrigger(event) {
+    switch (event) {
+        case "push":
+            return "push";
+        case "pull_request":
+        case "pull_request_target":
+            return "pull_request";
+        case "merge_group":
+            return "merge_queue";
+        case "schedule":
+            return "schedule";
+        case "workflow_dispatch":
+            return "manual";
+        case "workflow_run":
+        case "repository_dispatch":
+            return "upstream";
+        case "release":
+            return "release";
+        default:
+            return "other";
+    }
+}
+function parseQueueBranch(headBranch) {
+    const match = headBranch ? QUEUE_BRANCH.exec(headBranch) : null;
+    return match?.[1] && match[2] ? { base: match[1], prNumber: match[2] } : undefined;
+}
+/**
+ * The `merge_group` payload exists only when the action runs inside the merge-queue run itself;
+ * the recommended `workflow_run` export sees the `workflow_run` payload instead.
+ */
+function ownMergeGroupPayload(workflowRun) {
+    if (context$1.eventName !== "merge_group" || context$1.runId !== workflowRun.id) {
+        return undefined;
+    }
+    return context$1.payload["merge_group"];
+}
+/** The branch a PR or merge-queue run merges into; undefined on other runs. */
+function baseRef(workflowRun) {
+    if (workflowRun.event === "merge_group") {
+        const payload = ownMergeGroupPayload(workflowRun);
+        const name = payload?.base_ref?.replace(/^refs\/heads\//, "") ?? parseQueueBranch(workflowRun.head_branch)?.base;
+        return { ...(name ? { name } : {}), ...(payload?.base_sha ? { revision: payload.base_sha } : {}) };
+    }
+    const pr = workflowRun.pull_requests?.[0];
+    return pr ? { name: pr.base.ref, revision: pr.base.sha } : undefined;
+}
+function changeId(workflowRun) {
+    const pr = workflowRun.pull_requests?.[0];
+    if (pr) {
+        return String(pr.number);
+    }
+    return parseQueueBranch(workflowRun.head_branch)?.prNumber;
+}
+/** PR and merge-queue runs target their base branch; a fork's PR run lists no PR, so its target is unknown. */
+function onDefaultBranch(workflowRun, defaultBranch) {
+    if (!defaultBranch) {
+        return undefined;
+    }
+    const trigger = toTrigger(workflowRun.event);
+    const target = trigger === "pull_request" || trigger === "merge_queue" ? baseRef(workflowRun)?.name : workflowRun.head_branch;
+    return target ? target === defaultBranch : undefined;
+}
+/** Run context every span and log record inherits. */
+function runContextToResource(workflowRun, defaultBranch, attributeNames) {
+    const id = changeId(workflowRun);
+    const isOnDefaultBranch = onDefaultBranch(workflowRun, defaultBranch);
+    return {
+        "vcs.provider.name": "github",
+        "vcs.owner.name": workflowRun.repository.owner.login,
+        "vcs.repository.name": workflowRun.repository.name,
+        "vcs.repository.url.full": workflowRun.repository.html_url,
+        "cicd.system.name": "github_actions",
+        ...(defaultBranch ? { "cicd.default_branch": defaultBranch } : {}),
+        ...(isOnDefaultBranch === undefined ? {} : { "cicd.pipeline.run.on_default_branch": isOnDefaultBranch }),
+        "cicd.pipeline.name": workflowRun.name ?? undefined,
+        "cicd.pipeline.run.id": String(workflowRun.id),
+        "cicd.pipeline.run.attempt": workflowRun.run_attempt ?? 1,
+        "cicd.pipeline.run.trigger": toTrigger(workflowRun.event),
+        "cicd.pipeline.run.provider_event": workflowRun.event,
+        "vcs.ref.head.name": workflowRun.head_branch ?? undefined,
+        "vcs.ref.head.revision": workflowRun.head_sha,
+        ...(id ? { "vcs.change.id": id } : {}),
+        ...legacy(attributeNames, { "github.repository": workflowRun.repository.full_name }),
+    };
 }
 
 /*
@@ -50293,6 +50392,59 @@ var esm$4 = /*#__PURE__*/Object.freeze({
     trace: trace
 });
 
+function toConclusion(conclusion, status) {
+    if (status === "failure" || status === "startup_failure") {
+        return "failure";
+    }
+    switch (conclusion) {
+        case "success":
+        case "neutral":
+            return "success";
+        case "failure":
+        case "action_required":
+        case "stale":
+            return "failure";
+        case "timed_out":
+            return "timed_out";
+        case "cancelled":
+            return "cancelled";
+        case "skipped":
+            return "skipped";
+        default:
+            return undefined;
+    }
+}
+function testConclusion(status) {
+    switch (status) {
+        case "passed":
+            return "success";
+        case "skipped":
+            return "skipped";
+        default:
+            return "failure";
+    }
+}
+function reportConclusion(cases) {
+    const conclusions = cases.map((testCase) => testConclusion(testCase.status));
+    if (conclusions.includes("failure")) {
+        return "failure";
+    }
+    return conclusions.length > 0 && conclusions.every((c) => c === "skipped") ? "skipped" : "success";
+}
+function isError(conclusion) {
+    return conclusion === "failure" || conclusion === "timed_out";
+}
+function conclusionToAttributes(level, conclusion) {
+    return { "cicd.level": level, "cicd.conclusion": conclusion };
+}
+/** The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it. */
+function markError(span, conclusion, message) {
+    if (isError(conclusion)) {
+        span.setStatus({ code: SpanStatusCode.ERROR, ...(message ? { message } : {}) });
+        span.setAttribute(ATTR_ERROR_TYPE, conclusion);
+    }
+}
+
 /*
  * Copyright The OpenTelemetry Authors
  * SPDX-License-Identifier: Apache-2.0
@@ -50494,7 +50646,7 @@ class LogsAPI {
  */
 const logs = LogsAPI.getInstance();
 
-function traceStep(step, logLines, jobId, jobName) {
+function traceStep(step, logLines, jobId, jobName, attributeNames = "both") {
     const tracer = trace.getTracer("otel-cicd-export-action");
     if (!(step.completed_at && step.started_at)) {
         info(`Step ${step.name} is not completed yet.`);
@@ -50507,14 +50659,20 @@ function traceStep(step, logLines, jobId, jobName) {
     const completedStep = { ...step, started_at: step.started_at, completed_at: step.completed_at };
     const startTime = new Date(completedStep.started_at);
     const completedTime = new Date(completedStep.completed_at);
-    const attributes = stepToAttributes(completedStep, jobId);
+    const conclusion = toConclusion(step.conclusion);
+    const job = jobId != null && jobName != null ? taskIdentity(jobId, jobName) : {};
+    const identity = {
+        ...job,
+        "cicd.pipeline.task.step.name": step.name,
+        "cicd.pipeline.task.step.number": step.number,
+    };
+    const attributes = {
+        ...conclusionToAttributes("step", conclusion),
+        ...identity,
+        ...legacy(attributeNames, legacyStepAttributes(completedStep)),
+    };
     tracer.startActiveSpan(step.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
-        const taskResult = toStepResult(step.conclusion);
-        const isFailure = taskResult === CICD_PIPELINE_TASK_RUN_RESULT_VALUE_FAILURE;
-        if (isFailure) {
-            span.setStatus({ code: SpanStatusCode.ERROR });
-            span.setAttribute(ATTR_ERROR_TYPE, step.conclusion ?? "unknown");
-        }
+        markError(span, conclusion);
         if (logLines && logLines.length > 0) {
             const logger = logs.getLogger("otel-cicd-export-action");
             const activeContext = context.active();
@@ -50526,13 +50684,14 @@ function traceStep(step, logLines, jobId, jobName) {
                 severityText: merged.severityText,
                 context: activeContext,
                 attributes: {
-                    [ATTR_CICD_PIPELINE_TASK_NAME]: step.name,
-                    [ATTR_CICD_PIPELINE_TASK_RUN_ID]: jobId != null ? `${jobId}:${step.number}` : String(step.number),
-                    [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
-                    "github.job.id": jobId,
-                    "github.job.name": jobName,
-                    "github.job.step.name": step.name,
-                    "github.job.step.number": step.number,
+                    ...identity,
+                    ...legacy(attributeNames, {
+                        [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
+                        "github.job.id": jobId,
+                        "github.job.name": jobName,
+                        "github.job.step.name": step.name,
+                        "github.job.step.number": step.number,
+                    }),
                 },
             });
         }
@@ -50540,10 +50699,9 @@ function traceStep(step, logLines, jobId, jobName) {
         span.end(new Date(Math.max(startTime.getTime(), completedTime.getTime())));
     });
 }
-function stepToAttributes(step, jobId) {
+/** Everything 4.2.0 sent on the step span; 4.2.0's step name and id now hold the job's. */
+function legacyStepAttributes(step) {
     return {
-        [ATTR_CICD_PIPELINE_TASK_NAME]: step.name,
-        [ATTR_CICD_PIPELINE_TASK_RUN_ID]: jobId != null ? `${jobId}:${step.number}` : String(step.number),
         [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
         "github.job.step.status": step.status,
         "github.job.step.conclusion": step.conclusion ?? undefined,
@@ -50581,34 +50739,67 @@ function toStepResult(conclusion) {
  * is anchored at the job start; durations are exact, overlaps are expected
  * (tests run in parallel anyway). The wrapper covers the job's own window.
  */
-function traceTestReports(reports, job) {
+function traceTestReports(reports, job, attributeNames = "both") {
     const tracer = trace.getTracer("otel-cicd-export-action");
     const startTime = new Date(job.started_at);
     // Some skipped and post jobs report completed_at before started_at.
     const endTime = new Date(Math.max(startTime.getTime(), new Date(job.completed_at).getTime()));
     for (const report of reports) {
-        tracer.startActiveSpan(`Tests / ${report.name}`, { attributes: reportToAttributes(report, job), startTime, kind: SpanKind.INTERNAL }, (reportSpan) => {
+        tracer.startActiveSpan(`Tests / ${report.name}`, { attributes: reportToAttributes(report, job, attributeNames), startTime, kind: SpanKind.INTERNAL }, (reportSpan) => {
             for (const testCase of report.cases) {
-                traceTestCase(testCase, job, tracer, startTime);
+                traceTestCase(testCase, job, tracer, startTime, attributeNames);
             }
             reportSpan.end(endTime);
         });
     }
 }
-function traceTestCase(testCase, job, tracer, startTime) {
+function traceTestCase(testCase, job, tracer, startTime, attributeNames) {
+    const conclusion = testConclusion(testCase.status);
     const span = tracer.startSpan(testCase.name, {
-        attributes: testCaseToAttributes(testCase, job),
+        attributes: {
+            ...conclusionToAttributes("test", conclusion),
+            ...testCaseToAttributes(testCase, job, attributeNames),
+        },
         startTime,
         kind: SpanKind.INTERNAL,
     });
-    if (testCase.status === "failed" || testCase.status === "error") {
-        span.setStatus({ code: SpanStatusCode.ERROR, ...(testCase.message ? { message: testCase.message } : {}) });
-        span.setAttribute(ATTR_ERROR_TYPE, testCase.status);
-        emitTestFailureLog(testCase, job, span, startTime);
+    markError(span, conclusion, testCase.message);
+    if (conclusion === "failure") {
+        emitTestFailureLog(testCase, job, span, startTime, attributeNames);
     }
     span.end(new Date(startTime.getTime() + testCase.timeSeconds * 1000));
 }
-function reportToAttributes(report, job) {
+/** Test spans carry no run context of their own; 4.2.0 sent it before the resource did. */
+function legacyJobContext(job) {
+    return {
+        "github.job.id": job.id,
+        "github.job.name": job.name,
+        "github.run_id": job.run_id,
+        "github.run_attempt": job.run_attempt ?? 1,
+        "github.head_sha": job.head_sha,
+        ...(job.head_branch ? { "github.head_branch": job.head_branch } : {}),
+    };
+}
+function reportToAttributes(report, job, attributeNames) {
+    const summary = summarizeTestCases(report.cases);
+    const conclusion = reportConclusion(report.cases);
+    return {
+        ...conclusionToAttributes("test_report", conclusion),
+        ...taskIdentity(job.id, job.name),
+        "cicd.test_report.name": report.name,
+        "cicd.tests.suites": summary.suites,
+        "cicd.tests.total": summary.total,
+        "cicd.tests.passed": summary.passed,
+        "cicd.tests.failed": summary.failed,
+        "cicd.tests.skipped": summary.skipped,
+        "cicd.tests.errors": summary.errors,
+        "cicd.tests.duration": summary.duration,
+        // semconv's suite run status shares these three values.
+        "test.suite.run.status": conclusion,
+        ...legacy(attributeNames, legacyReportAttributes(report, job)),
+    };
+}
+function legacyReportAttributes(report, job) {
     const summary = summarizeTestCases(report.cases);
     return {
         "test.report": report.name,
@@ -50619,12 +50810,7 @@ function reportToAttributes(report, job) {
         "test.skipped": summary.skipped,
         "test.errors": summary.errors,
         "test.duration": summary.duration,
-        "github.job.id": job.id,
-        "github.job.name": job.name,
-        "github.run_id": job.run_id,
-        "github.run_attempt": job.run_attempt ?? 1,
-        "github.head_sha": job.head_sha,
-        ...(job.head_branch ? { "github.head_branch": job.head_branch } : {}),
+        ...legacyJobContext(job),
         error: summary.failed + summary.errors > 0,
     };
 }
@@ -50633,7 +50819,7 @@ function reportToAttributes(report, job) {
  * what the test printed. Only failures: passing-test stdout has no consumer
  * and real volume.
  */
-function emitTestFailureLog(testCase, job, span, startTime) {
+function emitTestFailureLog(testCase, job, span, startTime, attributeNames) {
     const body = [testCase.message, testCase.output].filter(Boolean).join("\n");
     if (!body) {
         return;
@@ -50646,16 +50832,42 @@ function emitTestFailureLog(testCase, job, span, startTime) {
         severityText: "ERROR",
         context: trace.setSpan(context.active(), span),
         attributes: {
-            "test.name": testCase.name,
-            "test.classname": testCase.classname,
-            "test.suite": testCase.suite,
-            "test.status": testCase.status,
-            "github.job.id": job.id,
-            "github.job.name": job.name,
+            ...taskIdentity(job.id, job.name),
+            ...testCaseIdentity(testCase),
+            ...legacy(attributeNames, {
+                "test.name": testCase.name,
+                "test.classname": testCase.classname,
+                "test.suite": testCase.suite,
+                "test.status": testCase.status,
+                "github.job.id": job.id,
+                "github.job.name": job.name,
+            }),
         },
     });
 }
-function testCaseToAttributes(testCase, job) {
+/** The parser already falls back to the suite name, so an empty classname means neither exists. */
+function testCaseIdentity(testCase) {
+    return {
+        "test.case.name": testCase.classname ? `${testCase.classname}.${testCase.name}` : testCase.name,
+        ...(testCase.suite ? { "test.suite.name": testCase.suite } : {}),
+        "cicd.test.status": testCase.status,
+        ...(testCase.classname ? { "cicd.test.classname": testCase.classname } : {}),
+    };
+}
+const CASE_RESULT_STATUS = { passed: "pass", failed: "fail", error: "fail", skipped: undefined };
+function testCaseToAttributes(testCase, job, attributeNames) {
+    const resultStatus = CASE_RESULT_STATUS[testCase.status];
+    return {
+        ...taskIdentity(job.id, job.name),
+        ...testCaseIdentity(testCase),
+        ...(resultStatus ? { "test.case.result.status": resultStatus } : {}),
+        "cicd.test.leaf": testCase.leaf,
+        "cicd.test.collateral": testCase.collateral,
+        ...(testCase.message ? { "cicd.test.failure.message": testCase.message } : {}),
+        ...legacy(attributeNames, legacyTestCaseAttributes(testCase, job)),
+    };
+}
+function legacyTestCaseAttributes(testCase, job) {
     return {
         "test.name": testCase.name,
         "test.classname": testCase.classname,
@@ -50665,12 +50877,7 @@ function testCaseToAttributes(testCase, job) {
         "test.leaf": testCase.leaf,
         "test.collateral": testCase.collateral,
         ...(testCase.message ? { "test.failure.message": testCase.message } : {}),
-        "github.job.id": job.id,
-        "github.job.name": job.name,
-        "github.run_id": job.run_id,
-        "github.run_attempt": job.run_attempt ?? 1,
-        "github.head_sha": job.head_sha,
-        ...(job.head_branch ? { "github.head_branch": job.head_branch } : {}),
+        ...legacyJobContext(job),
         error: testCase.status === "failed" || testCase.status === "error",
     };
 }
@@ -50755,7 +50962,7 @@ function mergeLogLines(logLines) {
     }
     return { timestamp, body, severityNumber, severityText };
 }
-function emitJobLogs(logLines, jobId, jobName, conclusion, htmlUrl) {
+function emitJobLogs(logLines, jobId, jobName, conclusion, htmlUrl, attributeNames = "both") {
     const logger = logs.getLogger("otel-cicd-export-action");
     const activeContext = context.active();
     const merged = mergeLogLines(logLines);
@@ -50766,16 +50973,14 @@ function emitJobLogs(logLines, jobId, jobName, conclusion, htmlUrl) {
         severityText: merged.severityText,
         context: activeContext,
         attributes: {
-            [ATTR_CICD_PIPELINE_TASK_NAME]: jobName,
-            [ATTR_CICD_PIPELINE_TASK_RUN_ID]: String(jobId),
+            ...taskIdentity(jobId, jobName),
             [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
             [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
-            "github.job.id": jobId,
-            "github.job.name": jobName,
+            ...legacy(attributeNames, { "github.job.id": jobId, "github.job.name": jobName }),
         },
     });
 }
-function traceJob(job, annotations, jobLog, testReports) {
+function traceJob(job, annotations, jobLog, testReports, attributeNames = "both") {
     const tracer = trace.getTracer("otel-cicd-export-action");
     if (!job.completed_at) {
         info(`Job ${job.id} is not completed yet`);
@@ -50784,36 +50989,64 @@ function traceJob(job, annotations, jobLog, testReports) {
     const completedJob = { ...job, completed_at: job.completed_at };
     const startTime = new Date(completedJob.started_at);
     const completedTime = new Date(completedJob.completed_at);
+    const conclusion = toConclusion(job.conclusion);
     const attributes = {
-        ...jobToAttributes(completedJob),
-        ...annotationsToAttributes(annotations),
+        ...conclusionToAttributes("job", conclusion),
+        ...jobToAttributes(completedJob, attributeNames),
+        ...legacy(attributeNames, annotationsToAttributes(annotations)),
     };
     tracer.startActiveSpan(job.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
-        const taskResult = toTaskResult(job.conclusion);
-        const isFailure = taskResult === CICD_PIPELINE_TASK_RUN_RESULT_VALUE_FAILURE;
-        if (isFailure) {
-            span.setStatus({ code: SpanStatusCode.ERROR });
-            span.setAttribute(ATTR_ERROR_TYPE, job.conclusion ?? "unknown");
-        }
+        markError(span, conclusion);
         const steps = job.steps ?? [];
         const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
         const correlated = logLines.length > 0 ? correlateLogsByStep(logLines, steps) : undefined;
         for (const step of steps) {
             const stepLogs = correlated?.byStep.get(step.number);
-            traceStep(step, stepLogs, job.id, job.name);
+            traceStep(step, stepLogs, job.id, job.name, attributeNames);
         }
         // Emit unmatched log lines at job level as fallback
         if (correlated && correlated.unmatched.length > 0) {
-            emitJobLogs(correlated.unmatched, job.id, job.name, job.conclusion, job.html_url);
+            emitJobLogs(correlated.unmatched, job.id, job.name, job.conclusion, job.html_url, attributeNames);
         }
+        emitAnnotationLogs(annotations ?? [], completedJob, attributeNames);
         if (testReports && testReports.length > 0) {
-            traceTestReports(testReports, completedJob);
+            traceTestReports(testReports, completedJob, attributeNames);
         }
         // Some skipped and post jobs return completed_at dates that are older than started_at
         span.end(new Date(Math.max(startTime.getTime(), completedTime.getTime())));
     });
 }
-function jobToAttributes(job) {
+function annotationSeverity(level) {
+    switch (level) {
+        case "failure":
+            return { severityNumber: SeverityNumber.ERROR, severityText: "ERROR" };
+        case "warning":
+            return { severityNumber: SeverityNumber.WARN, severityText: "WARN" };
+        default:
+            return { severityNumber: SeverityNumber.INFO, severityText: "INFO" };
+    }
+}
+function emitAnnotationLogs(annotations, job, attributeNames) {
+    const logger = logs.getLogger("otel-cicd-export-action");
+    const activeContext = context.active();
+    // Annotations carry no time of their own.
+    const timestamp = new Date(Math.max(new Date(job.started_at).getTime(), new Date(job.completed_at).getTime()));
+    for (const annotation of annotations) {
+        logger.emit({
+            timestamp,
+            body: annotation.message ?? "",
+            ...annotationSeverity(annotation.annotation_level),
+            context: activeContext,
+            attributes: {
+                ...taskIdentity(job.id, job.name),
+                [ATTR_CODE_FILE_PATH]: annotation.path,
+                [ATTR_CODE_LINE_NUMBER]: annotation.start_line,
+                ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
+            },
+        });
+    }
+}
+function jobToAttributes(job, attributeNames) {
     let taskType;
     if (job.name.toLowerCase().includes("build")) {
         taskType = CICD_PIPELINE_TASK_TYPE_VALUE_BUILD;
@@ -50824,14 +51057,22 @@ function jobToAttributes(job) {
     else if (job.name.toLowerCase().includes("deploy")) {
         taskType = CICD_PIPELINE_TASK_TYPE_VALUE_DEPLOY;
     }
+    const labels = job.labels.join(", ");
     return {
-        [ATTR_CICD_PIPELINE_TASK_NAME]: job.name,
-        [ATTR_CICD_PIPELINE_TASK_RUN_ID]: job.id,
+        ...taskIdentity(job.id, job.name),
         [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(job.conclusion),
         [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: job.html_url ?? undefined,
         [ATTR_CICD_PIPELINE_TASK_TYPE]: taskType,
-        [ATTR_CICD_WORKER_ID]: job.runner_id ?? undefined,
+        [ATTR_CICD_WORKER_ID]: job.runner_id == null ? undefined : String(job.runner_id),
         [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
+        "cicd.worker.labels": labels,
+        "cicd.pipeline.task.queue_seconds": (new Date(job.started_at).getTime() - new Date(job.created_at).getTime()) / 1000,
+        ...legacy(attributeNames, legacyJobAttributes(job, labels)),
+    };
+}
+/** Everything 4.2.0 sent on the job span. */
+function legacyJobAttributes(job, labels) {
+    return {
         "github.job.id": job.id,
         "github.job.name": job.name,
         "github.job.run_id": job.run_id,
@@ -50847,7 +51088,7 @@ function jobToAttributes(job) {
         "github.job.runner_group_name": job.runner_group_name ?? undefined,
         "github.job.runner_name": job.runner_name ?? undefined,
         "github.job.conclusion": job.conclusion ?? undefined,
-        "github.job.labels": job.labels.join(", "),
+        "github.job.labels": labels,
         "github.job.created_at": job.created_at,
         "github.job.started_at": job.started_at,
         "github.job.completed_at": job.completed_at,
@@ -50889,15 +51130,16 @@ function annotationsToAttributes(annotations) {
     return attributes;
 }
 
-function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId) {
+function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both") {
     const tracer = trace.getTracer("otel-cicd-export-action");
     const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
+    const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status);
     const attributes = {
-        ...workflowRunToAttributes(workflowRun, prLabels),
-        ...testResultsToAttributes(testResults),
+        ...conclusionToAttributes("run", conclusion),
+        ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),
+        ...testResultsToAttributes(testResults, attributeNames),
     };
     const activeContext = parentContext ?? ROOT_CONTEXT;
-    const pipelineResult = toPipelineResult(workflowRun.status, workflowRun.conclusion);
     const spanOptions = {
         attributes,
         startTime,
@@ -50908,11 +51150,7 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
     const pipelineName = workflowRun.name;
     const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
     return tracer.startActiveSpan(spanName, spanOptions, activeContext, (rootSpan) => {
-        const isFailure = pipelineResult === CICD_PIPELINE_RESULT_VALUE_FAILURE || pipelineResult === CICD_PIPELINE_RESULT_VALUE_ERROR;
-        if (isFailure) {
-            rootSpan.setStatus({ code: SpanStatusCode.ERROR });
-            rootSpan.setAttribute(ATTR_ERROR_TYPE, workflowRun.conclusion ?? workflowRun.status ?? "unknown");
-        }
+        markError(rootSpan, conclusion);
         if (jobs.length > 0) {
             // "Queued" span represents the time between the workflow started and the earliest job pickup
             const earliestStart = jobs.reduce((min, j) => {
@@ -50920,39 +51158,72 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
                 return t < min ? t : min;
             }, Infinity);
             if (Number.isFinite(earliestStart)) {
-                const queuedSpan = tracer.startSpan("Queued", { startTime }, context.active());
+                const queuedSpan = tracer.startSpan("Queued", { startTime, attributes: conclusionToAttributes("queue", "success") }, context.active());
                 queuedSpan.end(new Date(earliestStart));
             }
         }
         for (const job of jobs) {
-            traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id]);
+            traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
         }
         rootSpan.end(new Date(workflowRun.updated_at));
         return rootSpan.spanContext().traceId;
     });
 }
-function testResultsToAttributes(testResults) {
+function testResultsToAttributes(testResults, attributeNames) {
     if (!testResults) {
         return {};
     }
     return {
-        "test.suites": testResults.suites,
-        "test.total": testResults.total,
-        "test.passed": testResults.passed,
-        "test.failed": testResults.failed,
-        "test.skipped": testResults.skipped,
-        "test.errors": testResults.errors,
-        "test.duration": testResults.duration,
+        "cicd.tests.suites": testResults.suites,
+        "cicd.tests.total": testResults.total,
+        "cicd.tests.passed": testResults.passed,
+        "cicd.tests.failed": testResults.failed,
+        "cicd.tests.skipped": testResults.skipped,
+        "cicd.tests.errors": testResults.errors,
+        "cicd.tests.duration": testResults.duration,
+        ...legacy(attributeNames, {
+            "test.suites": testResults.suites,
+            "test.total": testResults.total,
+            "test.passed": testResults.passed,
+            "test.failed": testResults.failed,
+            "test.skipped": testResults.skipped,
+            "test.errors": testResults.errors,
+            "test.duration": testResults.duration,
+        }),
     };
 }
-function workflowRunToAttributes(workflowRun, prLabels) {
+function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
+    const base = baseRef(workflowRun);
+    const firstPR = workflowRun.pull_requests?.[0];
+    const id = changeId(workflowRun);
+    const headCommit = workflowRun.head_commit;
     return {
         [ATTR_CICD_PIPELINE_ACTION_NAME]: CICD_PIPELINE_ACTION_NAME_VALUE_RUN,
-        [ATTR_CICD_PIPELINE_NAME]: workflowRun.name ?? undefined,
         [ATTR_CICD_PIPELINE_RESULT]: toPipelineResult(workflowRun.status, workflowRun.conclusion),
-        [ATTR_CICD_PIPELINE_RUN_ID]: workflowRun.id,
         [ATTR_CICD_PIPELINE_RUN_URL_FULL]: workflowRun.html_url,
         [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
+        "cicd.pipeline.run.origin": "ci",
+        "cicd.pipeline.run.number": workflowRun.run_number,
+        "cicd.pipeline.run.actor": workflowRun.actor?.login,
+        "cicd.pipeline.run.triggering_actor": workflowRun.triggering_actor?.login,
+        "cicd.pipeline.file": workflowRun.path,
+        "cicd.commit.message": headCommit?.message,
+        "cicd.commit.author.name": headCommit?.author?.name,
+        "cicd.commit.author.email": headCommit?.author?.email,
+        "cicd.commit.timestamp": headCommit?.timestamp,
+        "vcs.ref.base.name": base?.name,
+        "vcs.ref.base.revision": base?.revision,
+        "vcs.change.id": id,
+        ...(toTrigger(workflowRun.event) === "pull_request" ? { "vcs.change.title": workflowRun.display_title } : {}),
+        ...(firstPR ? { "cicd.change.labels": prLabels[firstPR.number] } : {}),
+        ...legacy(attributeNames, legacyWorkflowRunAttributes(workflowRun, prLabels)),
+    };
+}
+/** Everything 4.2.0 sent on the run span. */
+function legacyWorkflowRunAttributes(workflowRun, prLabels) {
+    return {
+        [ATTR_CICD_PIPELINE_NAME]: workflowRun.name ?? undefined,
+        [ATTR_CICD_PIPELINE_RUN_ID]: String(workflowRun.id),
         "github.workflow_id": workflowRun.workflow_id,
         "github.run_id": workflowRun.id,
         "github.run_number": workflowRun.run_number,
@@ -106222,15 +106493,32 @@ async function fetchGithubDetails(token, runId, workflowRun, exportLogs) {
     }
     return { jobs, jobAnnotations, jobLogs, prLabels };
 }
+/** The event payload carries the default branch on most events; the API call covers the rest. */
+async function fetchDefaultBranch(token) {
+    const fromPayload = context$1.payload.repository?.["default_branch"];
+    if (fromPayload) {
+        return fromPayload;
+    }
+    try {
+        return await getDefaultBranch(context$1, getOctokit(token));
+    }
+    catch (error) {
+        if (isOctokitError(error)) {
+            info(`Failed to get the default branch: ${error.message}`);
+            return undefined;
+        }
+        throw error;
+    }
+}
 function normalizeBaseUrl(url) {
     return url.replace(/\/+$/, "");
 }
 function buildTracesUrl(baseUrl) {
     return `${normalizeBaseUrl(baseUrl)}/traces`;
 }
-function buildPrTracesUrl(baseUrl, prIndex, prNumber, options) {
+function buildPrTracesUrl(baseUrl, prNumber, options) {
     const tracesUrl = buildTracesUrl(baseUrl);
-    const filterQuery = `github.pull_requests.${prIndex}.number:${prNumber}`;
+    const filterQuery = `vcs.change.id:${prNumber}`;
     const filters = JSON.stringify([filterQuery]);
     const encodedFilters = encodeURIComponent(filters);
     const params = new URLSearchParams({ duration: options.duration, filters: encodedFilters });
@@ -106249,8 +106537,8 @@ async function upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, tra
     }
     const octokit = getOctokit(token);
     const runUrl = workflowRun.html_url || `https://github.com/${workflowRun.repository.full_name}/actions/runs/${workflowRun.id}`;
-    for (const [prIndex, pullRequest] of pullRequests.entries()) {
-        const tracesUrl = buildPrTracesUrl(groundcoverBaseUrl, prIndex, pullRequest.number, traceLinkOptions);
+    for (const pullRequest of pullRequests) {
+        const tracesUrl = buildPrTracesUrl(groundcoverBaseUrl, pullRequest.number, traceLinkOptions);
         const lines = [
             "<details>",
             `<summary><a href="${tracesUrl}">Open in groundcover</a></summary>`,
@@ -106304,6 +106592,7 @@ async function run() {
         const groundcoverDuration = getInput("groundcoverDuration") || "Last 6 hours";
         const groundcoverBackendId = getInput("groundcoverBackendId") || undefined;
         const groundcoverTenantUUID = getInput("groundcoverTenantUUID") || undefined;
+        const attributeNames = parseAttributeNames(getInput("attributeNames"));
         if (apiKey)
             setSecret(apiKey);
         setSecret(resolvedOtlpHeaders);
@@ -106331,6 +106620,7 @@ async function run() {
             .flatMap((report) => report.cases);
         const testResults = (await findTestResultsSummary(testResultsGlob)) ??
             (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
+        const defaultBranch = await fetchDefaultBranch(ghToken);
         info(`Create tracer provider for ${otlpEndpoint}`);
         const attributes = {
             [ATTR_SERVICE_NAME]: otelServiceName || workflowRun.name || `${workflowRun.workflow_id}`,
@@ -106341,7 +106631,7 @@ async function run() {
                 `${workflowRun.run_attempt ?? 1}`,
             ].join("/"),
             [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
-            "github.repository": workflowRun.repository.full_name,
+            ...runContextToResource(workflowRun, defaultBranch, attributeNames),
             source: "github-actions",
             workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
             "groundcover.github_action.name": "groundcover-github-action",
@@ -106351,13 +106641,16 @@ async function run() {
         };
         const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
         const hasLogs = exportLogs && Object.keys(jobLogs).length > 0;
+        const hasAnnotations = Object.values(jobAnnotations).some((annotations) => annotations.length > 0);
         // Failed test cases ship their output as span-correlated log records even
         // when job-log export is off, so those also need a logger provider.
         const hasFailedTestCases = allTestCases.some((testCase) => testCase.status === "failed" || testCase.status === "error");
-        const loggerProvider = hasLogs || hasFailedTestCases ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes) : undefined;
+        const loggerProvider = hasLogs || hasAnnotations || hasFailedTestCases
+            ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes)
+            : undefined;
         const parentContext = extractParentContext(traceparent);
         info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
-        const traceId = traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId);
+        const traceId = traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames);
         setOutput("traceId", traceId);
         info(`traceId: ${traceId}`);
         info("Flush and shutdown providers");

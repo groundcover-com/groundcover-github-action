@@ -123,7 +123,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -146,6 +146,7 @@ describe("run branch coverage", () => {
         10: "job logs",
       },
       {},
+      "both",
     );
     expect(createLoggerProvider).toHaveBeenCalledWith(
       "https://localhost",
@@ -172,7 +173,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -201,7 +202,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -229,7 +230,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -250,6 +251,7 @@ describe("run branch coverage", () => {
       undefined,
       {},
       {},
+      "both",
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -267,7 +269,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -307,7 +309,7 @@ describe("run branch coverage", () => {
       run_attempt: undefined,
       name: null,
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: null,
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -354,7 +356,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -390,7 +392,7 @@ describe("run branch coverage", () => {
       run_attempt: 3,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -438,7 +440,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "Workflow Name",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -478,7 +480,7 @@ describe("run branch coverage", () => {
       run_attempt: 2,
       name: null,
       head_sha: "def",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -512,7 +514,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -544,7 +546,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -576,7 +578,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -603,7 +605,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       html_url: "https://github.com/o/r/actions/runs/42",
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
@@ -636,7 +638,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       html_url: "https://github.com/o/r/actions/runs/42",
       pull_requests: [{ number: 7 }, { number: 8 }],
       updated_at: "2024-01-01T00:00:00Z",
@@ -704,7 +706,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 10 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -741,7 +743,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 11 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -775,7 +777,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -804,7 +806,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 7 }, { number: 8 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -833,7 +835,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -858,7 +860,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
     });
     listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
@@ -881,7 +883,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [{ number: 7 }],
     });
     listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
@@ -959,7 +961,7 @@ describe("run with testResultsArtifactPrefix", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -999,6 +1001,7 @@ describe("run with testResultsArtifactPrefix", () => {
       expect.objectContaining({ total: 2 }),
       {},
       reports,
+      "both",
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1063,6 +1066,7 @@ describe("run with testResultsArtifactPrefix", () => {
       globSummary,
       {},
       reports,
+      "both",
     );
   });
 
