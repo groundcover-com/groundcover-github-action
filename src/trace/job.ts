@@ -275,8 +275,11 @@ function jobToAttributes(job: CompletedJob, attributeNames: AttributeNames): Att
     [ATTR_CICD_WORKER_ID]: job.runner_id == null ? undefined : String(job.runner_id),
     [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
     "cicd.worker.labels": labels,
-    "cicd.pipeline.task.queue_seconds":
-      (new Date(job.started_at).getTime() - new Date(job.created_at).getTime()) / 1000,
+    // Skipped and post jobs can report started_at before created_at.
+    "cicd.pipeline.task.queue_seconds": Math.max(
+      0,
+      Math.round((new Date(job.started_at).getTime() - new Date(job.created_at).getTime()) / 1000),
+    ),
     ...legacy(attributeNames, legacyJobAttributes(job, labels)),
   };
 }

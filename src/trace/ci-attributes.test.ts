@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
-import { type Attributes, context, SpanStatusCode, trace } from "@opentelemetry/api";
+import { type Attributes, context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   BasicTracerProvider,
@@ -66,6 +66,77 @@ interface ExportedRun {
   spans: ReadableSpan[];
   logs: EmittedLog[];
   spanNamed: (name: string) => ReadableSpan;
+}
+
+// DX-842's "Keys in canonical mode" table, by the span or log record each key may appear on.
+const TASK = ["cicd.pipeline.task.name", "cicd.pipeline.task.run.id"];
+const OUTCOME = ["cicd.level", "cicd.conclusion"];
+const TESTS_ROLLUP = ["suites", "total", "passed", "failed", "skipped", "errors", "duration"].map(
+  (count) => `cicd.tests.${count}`,
+);
+const TEST_IDENTITY = ["test.case.name", "test.suite.name", "cicd.test.status", "cicd.test.classname"];
+const SPAN_SCHEMA: Record<string, string[]> = {
+  run: [
+    ...OUTCOME,
+    "error.type",
+    "cicd.pipeline.run.origin",
+    "cicd.pipeline.run.number",
+    "cicd.pipeline.run.actor",
+    "cicd.pipeline.run.triggering_actor",
+    "cicd.pipeline.file",
+    "cicd.commit.message",
+    "cicd.commit.author.name",
+    "cicd.commit.author.email",
+    "cicd.commit.timestamp",
+    "cicd.change.labels",
+    "cicd.pipeline.action.name",
+    "cicd.pipeline.result",
+    "cicd.pipeline.run.state",
+    "cicd.pipeline.run.url.full",
+    "vcs.ref.base.name",
+    "vcs.ref.base.revision",
+    "vcs.change.id",
+    "vcs.change.title",
+    ...TESTS_ROLLUP,
+  ],
+  queue: OUTCOME,
+  job: [
+    ...OUTCOME,
+    "error.type",
+    ...TASK,
+    "cicd.pipeline.task.run.result",
+    "cicd.pipeline.task.run.url.full",
+    "cicd.pipeline.task.type",
+    "cicd.worker.id",
+    "cicd.worker.name",
+    "cicd.worker.labels",
+    "cicd.pipeline.task.queue_seconds",
+  ],
+  step: [...OUTCOME, "error.type", ...TASK, "cicd.pipeline.task.step.name", "cicd.pipeline.task.step.number"],
+  test_report: [...OUTCOME, ...TASK, "cicd.test_report.name", ...TESTS_ROLLUP, "test.suite.run.status"],
+  test: [
+    ...OUTCOME,
+    "error.type",
+    ...TASK,
+    ...TEST_IDENTITY,
+    "test.case.result.status",
+    "cicd.test.leaf",
+    "cicd.test.collateral",
+    "cicd.test.failure.message",
+  ],
+};
+const LOG_SCHEMA = {
+  job: [...TASK, "cicd.pipeline.task.run.result", "cicd.pipeline.task.run.url.full"],
+  step: [...TASK, "cicd.pipeline.task.step.name", "cicd.pipeline.task.step.number"],
+  annotation: [...TASK, "code.file.path", "code.line.number"],
+  failed_test: [...TASK, ...TEST_IDENTITY],
+};
+
+function logKind(attributes: Attributes): keyof typeof LOG_SCHEMA {
+  if (attributes["code.file.path"]) return "annotation";
+  if (attributes["test.case.name"]) return "failed_test";
+  if (attributes["cicd.pipeline.task.step.name"]) return "step";
+  return "job";
 }
 
 function aTestResultsSummary(): TestResultsSummary {
@@ -142,6 +213,56 @@ describe("CI attribute names", () => {
   }
 
   describe("in canonical mode", () => {
+    it("sends only the schema's keys, per span level and log record kind", () => {
+      const step = aStep({ conclusion: "failure" });
+      const pr = aPullRequest();
+      const failed = aTestCase({ status: "failed", message: "boom" });
+      const exported = exportRun("canonical", {
+        run: aWorkflowRun({ event: "pull_request", pull_requests: [pr], conclusion: "failure" }),
+        job: aJobContext({ steps: [step], conclusion: "failure", name: "build and test" }),
+        reports: [{ name: aPackageName(), cases: [aTestCase(), failed, aTestCase({ status: "skipped" })] }],
+        annotations: [anAnnotation()],
+        jobLog: [aLogLineDuring(step, "in the step"), "2001-01-01T00:00:00.0000000Z outside any step"].join("\n"),
+        testResults: aTestResultsSummary(),
+        prLabels: { [pr.number]: ["a-label"] },
+      });
+
+      const outsideSchema = (attributes: Attributes, allowed: string[]): string[] =>
+        Object.keys(attributes).filter((key) => !allowed.includes(key));
+      const levels = exported.spans.map((span) => {
+        const level = String(span.attributes["cicd.level"]);
+        return { level, extra: outsideSchema(span.attributes, SPAN_SCHEMA[level] ?? []) };
+      });
+      const logKinds = exported.logs.map((log) => {
+        const kind = logKind(log.attributes);
+        return { kind, extra: outsideSchema(log.attributes, LOG_SCHEMA[kind]) };
+      });
+
+      expect(new Set(levels.map((l) => l.level))).toEqual(new Set(Object.keys(SPAN_SCHEMA)));
+      expect(new Set(logKinds.map((l) => l.kind))).toEqual(new Set(Object.keys(LOG_SCHEMA)));
+      expect(levels.filter((l) => l.extra.length > 0)).toEqual([]);
+      expect(logKinds.filter((l) => l.extra.length > 0)).toEqual([]);
+    });
+
+    it("makes the run the only SERVER span", () => {
+      const exported = exportRun("canonical");
+
+      expect(exported.spans.filter((span) => span.kind === SpanKind.SERVER)).toEqual([exported.run]);
+    });
+
+    it("never records a negative wait for a runner", () => {
+      const startedAt = new Date(Date.UTC(2024, 0, 1));
+      const job = aJobContext({
+        steps: [aStep()],
+        started_at: startedAt.toISOString(),
+        created_at: new Date(startedAt.getTime() + aNumber(60) * 1000).toISOString(),
+      });
+
+      const { job: span } = exportRun("canonical", { job });
+
+      expect(span.attributes["cicd.pipeline.task.queue_seconds"]).toBe(0);
+    });
+
     it("sends no github.* key on any span or log record", () => {
       const step = aStep();
       const pr = aPullRequest();
