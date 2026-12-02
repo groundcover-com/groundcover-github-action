@@ -7,7 +7,8 @@ type WorkflowRun = components["schemas"]["workflow-run"];
 /** `both` keeps the pre-canonical names beside the canonical ones, for routers that still read them. */
 type AttributeNames = "both" | "canonical";
 
-const QUEUE_BRANCH = /^gh-readonly-queue\/(.+)\/pr-(\d+)-[0-9a-f]+$/;
+// The trailing SHA is the merge group's parent commit, what the merge_group event calls base_sha.
+const QUEUE_BRANCH = /^gh-readonly-queue\/(.+)\/pr-(\d+)-([0-9a-f]+)$/;
 
 function parseAttributeNames(raw: string): AttributeNames {
   if (raw === "" || raw === "both") {
@@ -52,9 +53,11 @@ function toTrigger(event: string): string {
   }
 }
 
-function parseQueueBranch(headBranch: string | null | undefined): { base: string; prNumber: string } | undefined {
+function parseQueueBranch(
+  headBranch: string | null | undefined,
+): { base: string; prNumber: string; baseSha: string } | undefined {
   const match = headBranch ? QUEUE_BRANCH.exec(headBranch) : null;
-  return match?.[1] && match[2] ? { base: match[1], prNumber: match[2] } : undefined;
+  return match?.[1] && match[2] && match[3] ? { base: match[1], prNumber: match[2], baseSha: match[3] } : undefined;
 }
 
 /**
@@ -72,8 +75,10 @@ function ownMergeGroupPayload(workflowRun: WorkflowRun): { base_ref?: string; ba
 function baseRef(workflowRun: WorkflowRun): { name?: string; revision?: string } | undefined {
   if (workflowRun.event === "merge_group") {
     const payload = ownMergeGroupPayload(workflowRun);
-    const name = payload?.base_ref?.replace(/^refs\/heads\//, "") ?? parseQueueBranch(workflowRun.head_branch)?.base;
-    return { ...(name ? { name } : {}), ...(payload?.base_sha ? { revision: payload.base_sha } : {}) };
+    const queue = parseQueueBranch(workflowRun.head_branch);
+    const name = payload?.base_ref?.replace(/^refs\/heads\//, "") ?? queue?.base;
+    const revision = payload?.base_sha ?? queue?.baseSha;
+    return { ...(name ? { name } : {}), ...(revision ? { revision } : {}) };
   }
   const pr = workflowRun.pull_requests?.[0];
   return pr ? { name: pr.base.ref, revision: pr.base.sha } : undefined;

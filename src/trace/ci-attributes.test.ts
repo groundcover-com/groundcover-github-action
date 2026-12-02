@@ -307,18 +307,18 @@ describe("CI attribute names", () => {
       expect(run.attributes).not.toHaveProperty(["vcs.change.title"]);
     });
 
-    it("takes a merge-queue run's base branch from its queue branch, with no base revision", () => {
+    it("takes a merge-queue run's base branch and revision from its queue branch", () => {
       const base = `release/${unique()}`;
+      const baseSha = aSha();
       const run = aWorkflowRun({
         event: "merge_group",
         pull_requests: [],
-        head_branch: `gh-readonly-queue/${base}/pr-${aNumber()}-${aSha()}`,
+        head_branch: `gh-readonly-queue/${base}/pr-${aNumber()}-${baseSha}`,
       });
 
       const { run: span } = exportRun("canonical", { run });
 
-      expect(span.attributes["vcs.ref.base.name"]).toBe(base);
-      expect(span.attributes).not.toHaveProperty(["vcs.ref.base.revision"]);
+      expect(span.attributes).toMatchObject({ "vcs.ref.base.name": base, "vcs.ref.base.revision": baseSha });
     });
 
     it("takes a merge-queue run's base from its merge_group event when the action runs inside that run", () => {
