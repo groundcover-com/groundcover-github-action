@@ -129,11 +129,14 @@ describe("traceStep", () => {
   });
 
   it("gives a step span its job's cicd.pipeline.task.* identity and its own result", () => {
-    traceStep(buildStep({ name: "Run tests", number: 3, conclusion: "success" }), undefined, 10, "Build");
+    const jobId = 10;
+    const jobName = "Build";
+
+    traceStep(buildStep({ name: "Run tests", number: 3, conclusion: "success" }), undefined, jobId, jobName);
 
     const span = exporter.getFinishedSpans()[0];
-    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_NAME]).toBe("Build");
-    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_ID]).toBe("10");
+    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_NAME]).toBe(jobName);
+    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_ID]).toBe(String(jobId));
     expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_RESULT]).toBe(CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS);
   });
 

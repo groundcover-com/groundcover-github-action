@@ -94993,6 +94993,8 @@ class BatchSpanProcessor extends BatchSpanProcessor$1 {
 
 const OTEL_CONSOLE_ONLY = process.env["OTEL_CONSOLE_ONLY"] === "true";
 const OTEL_ID_SEED = Number.parseInt(process.env["OTEL_ID_SEED"] ?? "0", 10);
+/** Records queued before the final flush; past this the SDK silently drops them. */
+const MAX_QUEUE_SIZE = 65_536;
 const assignmentRegex = /=(.*)/s;
 function stringToRecord(s) {
     const record = {};
@@ -95059,7 +95061,7 @@ function createLoggerProvider(endpoint, headers, attributes) {
     if (exporter) {
         // Like spans, every record is queued before the final flush, and the default queue (2048)
         // silently drops the rest. The flush sends batches one at a time, so no concurrency limit.
-        config["processors"] = [new BatchLogRecordProcessor({ exporter, maxQueueSize: 65_536 })];
+        config["processors"] = [new BatchLogRecordProcessor({ exporter, maxQueueSize: MAX_QUEUE_SIZE })];
     }
     const provider = new LoggerProvider(config);
     logs.setGlobalLoggerProvider(provider);
@@ -95122,7 +95124,7 @@ function createTracerProvider(endpoint, headers, attributes) {
         // final flush; the default queue (2048) silently drops everything past it
         // on runs with thousands of test-case spans. Bigger batches keep the
         // flush-time batch count under the exporter's concurrencyLimit above.
-        spanProcessors: [new BatchSpanProcessor(exporter, { maxQueueSize: 65_536, maxExportBatchSize: 2048 })],
+        spanProcessors: [new BatchSpanProcessor(exporter, { maxQueueSize: MAX_QUEUE_SIZE, maxExportBatchSize: 2048 })],
         ...(OTEL_ID_SEED ? { idGenerator: new DeterministicIdGenerator(OTEL_ID_SEED) } : {}),
     });
     trace.setGlobalTracerProvider(provider);

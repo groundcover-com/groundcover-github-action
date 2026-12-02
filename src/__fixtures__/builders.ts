@@ -118,7 +118,7 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
   const owner = repository.owner.login;
   const repo = repository.name;
   const id = aNumber();
-  const createdAt = now();
+  const createdAt = new Date(now().getTime() - 3_600_000);
   return {
     id,
     name: `workflow-${unique()}`,
@@ -132,7 +132,7 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     url: `https://api.github.com/repos/${owner}/${repo}/actions/runs/${id}`,
     html_url: `https://github.com/${owner}/${repo}/actions/runs/${id}`,
     created_at: createdAt.toISOString(),
-    updated_at: new Date(createdAt.getTime() + 3_600_000).toISOString(),
+    updated_at: now().toISOString(),
     run_started_at: createdAt.toISOString(),
     head_branch: pr.head.ref,
     head_sha: pr.head.sha,

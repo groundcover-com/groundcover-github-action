@@ -210,7 +210,7 @@ describe("tracer", () => {
       Metadata: { fromHttp2Headers: jest.fn(() => "metadata") },
     }));
 
-    const { createLoggerProvider } = await import("./tracer.js");
+    const { createLoggerProvider, MAX_QUEUE_SIZE } = await import("./tracer.js");
     const provider = createLoggerProvider("https://otel.example", "a=1,b=2", {
       "service.name": "svc-http",
     });
@@ -220,7 +220,10 @@ describe("tracer", () => {
       headers: { a: "1", b: "2" },
     });
     expect(grpcConstructor).not.toHaveBeenCalled();
-    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith({ exporter: fakeExporter, maxQueueSize: 65_536 });
+    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith({
+      exporter: fakeExporter,
+      maxQueueSize: MAX_QUEUE_SIZE,
+    });
     expect(loggerProviderConstructor).toHaveBeenCalledWith(
       expect.objectContaining({ processors: [fakeBatchProcessor] }),
     );
@@ -271,7 +274,7 @@ describe("tracer", () => {
       Metadata: { fromHttp2Headers },
     }));
 
-    const { createLoggerProvider } = await import("./tracer.js");
+    const { createLoggerProvider, MAX_QUEUE_SIZE } = await import("./tracer.js");
     createLoggerProvider("localhost:4317", "authorization=Bearer token", {
       "service.name": "svc-grpc",
     });
@@ -284,7 +287,10 @@ describe("tracer", () => {
       credentials: "ssl",
       metadata: { headers: { authorization: "Bearer token" } },
     });
-    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith({ exporter: fakeExporter, maxQueueSize: 65_536 });
+    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith({
+      exporter: fakeExporter,
+      maxQueueSize: MAX_QUEUE_SIZE,
+    });
     expect(loggerProviderConstructor).toHaveBeenCalledWith(
       expect.objectContaining({ processors: [fakeBatchProcessor] }),
     );

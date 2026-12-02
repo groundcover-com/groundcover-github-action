@@ -284,7 +284,7 @@ describe("CI attribute names", () => {
 
     it("describes the run with cicd.* and vcs.* keys and generic cicd.* ones", () => {
       const pr = aPullRequest();
-      const labels = ["first-label", "second-label"];
+      const labels = [`label-${unique()}`, `label-${unique()}`];
       const run = aWorkflowRun({ pull_requests: [pr] });
 
       const { run: span } = exportRun("canonical", { run, prLabels: { [pr.number]: labels } });
@@ -367,7 +367,7 @@ describe("CI attribute names", () => {
 
     it("identifies the job with cicd.pipeline.task.* and cicd.worker.*", () => {
       const labels = ["ubuntu-latest", "x64"];
-      const job = aJobContext({ labels });
+      const job = aJobContext({ labels, conclusion: "success" });
 
       const { job: span } = exportRun("canonical", { job });
 
@@ -455,7 +455,7 @@ describe("CI attribute names", () => {
 
     it("names a log record outside any step with its job's name, run id, result and URL", () => {
       const step = aStep();
-      const job = aJobContext({ steps: [step] });
+      const job = aJobContext({ steps: [step], conclusion: "success" });
       const message = `message-${unique()}`;
 
       const { logs } = exportRun("canonical", { job, jobLog: aLogLineBefore(step, message) });
