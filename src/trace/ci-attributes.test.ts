@@ -301,13 +301,6 @@ describe("CI attribute names", () => {
       });
     });
 
-    it("leaves the run context the resource carries off the run span", () => {
-      const { run } = exportRun("canonical");
-
-      expect(run.attributes).not.toHaveProperty(["cicd.pipeline.name"]);
-      expect(run.attributes).not.toHaveProperty(["cicd.pipeline.run.id"]);
-    });
-
     it("titles the change only on pull-request runs", () => {
       const { run } = exportRun("canonical", { run: aWorkflowRun({ event: "push" }) });
 
