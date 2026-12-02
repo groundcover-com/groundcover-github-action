@@ -19,7 +19,7 @@ import {
   CICD_PIPELINE_RUN_STATE_VALUE_PENDING,
 } from "@opentelemetry/semantic-conventions/incubating";
 import type { TestResultsSummary } from "../test-results";
-import { conclusionToAttributes, finishedJobsConclusion, markError, toConclusion } from "./conclusion";
+import { type Conclusion, conclusionToAttributes, finishedJobsConclusion, markError, toConclusion } from "./conclusion";
 import { traceJob } from "./job";
 import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
 import type { TestReport } from "./test-trace";
@@ -44,6 +44,8 @@ function traceWorkflowRun(
   const attributes = {
     ...conclusionToAttributes("run", conclusion),
     ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),
+    [ATTR_CICD_PIPELINE_RESULT]:
+      toPipelineResult(workflowRun.status, workflowRun.conclusion) ?? conclusionToPipelineResult(conclusion),
     ...testResultsToAttributes(testResults, attributeNames),
     // An unfinished run has no conclusion of its own; its finished jobs' failure still counts.
     ...legacy(attributeNames, {
@@ -130,7 +132,6 @@ function workflowRunToAttributes(
   const headCommit = workflowRun.head_commit;
   return {
     [ATTR_CICD_PIPELINE_ACTION_NAME]: CICD_PIPELINE_ACTION_NAME_VALUE_RUN,
-    [ATTR_CICD_PIPELINE_RESULT]: toPipelineResult(workflowRun.status, workflowRun.conclusion),
     [ATTR_CICD_PIPELINE_RUN_URL_FULL]: workflowRun.html_url,
     [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
     "cicd.pipeline.run.origin": "ci",
@@ -218,6 +219,24 @@ function toPipelineResult(
       return CICD_PIPELINE_RESULT_VALUE_SKIP;
     case "timed_out":
       return CICD_PIPELINE_RESULT_VALUE_TIMEOUT;
+    default:
+      return undefined;
+  }
+}
+
+/** An unfinished run's result comes from its finished jobs, like its conclusion. */
+function conclusionToPipelineResult(conclusion: Conclusion | undefined): string | undefined {
+  switch (conclusion) {
+    case "success":
+      return CICD_PIPELINE_RESULT_VALUE_SUCCESS;
+    case "failure":
+      return CICD_PIPELINE_RESULT_VALUE_FAILURE;
+    case "timed_out":
+      return CICD_PIPELINE_RESULT_VALUE_TIMEOUT;
+    case "cancelled":
+      return CICD_PIPELINE_RESULT_VALUE_CANCELLATION;
+    case "skipped":
+      return CICD_PIPELINE_RESULT_VALUE_SKIP;
     default:
       return undefined;
   }

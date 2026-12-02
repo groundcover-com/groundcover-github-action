@@ -51532,6 +51532,7 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
     const attributes = {
         ...conclusionToAttributes("run", conclusion),
         ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),
+        [ATTR_CICD_PIPELINE_RESULT]: toPipelineResult(workflowRun.status, workflowRun.conclusion) ?? conclusionToPipelineResult(conclusion),
         ...testResultsToAttributes(testResults, attributeNames),
         // An unfinished run has no conclusion of its own; its finished jobs' failure still counts.
         ...legacy(attributeNames, {
@@ -51598,7 +51599,6 @@ function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
     const headCommit = workflowRun.head_commit;
     return {
         [ATTR_CICD_PIPELINE_ACTION_NAME]: CICD_PIPELINE_ACTION_NAME_VALUE_RUN,
-        [ATTR_CICD_PIPELINE_RESULT]: toPipelineResult(workflowRun.status, workflowRun.conclusion),
         [ATTR_CICD_PIPELINE_RUN_URL_FULL]: workflowRun.html_url,
         [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
         "cicd.pipeline.run.origin": "ci",
@@ -51677,6 +51677,23 @@ function toPipelineResult(status, conclusion) {
             return CICD_PIPELINE_RESULT_VALUE_SKIP;
         case "timed_out":
             return CICD_PIPELINE_RESULT_VALUE_TIMEOUT;
+        default:
+            return undefined;
+    }
+}
+/** An unfinished run's result comes from its finished jobs, like its conclusion. */
+function conclusionToPipelineResult(conclusion) {
+    switch (conclusion) {
+        case "success":
+            return CICD_PIPELINE_RESULT_VALUE_SUCCESS;
+        case "failure":
+            return CICD_PIPELINE_RESULT_VALUE_FAILURE;
+        case "timed_out":
+            return CICD_PIPELINE_RESULT_VALUE_TIMEOUT;
+        case "cancelled":
+            return CICD_PIPELINE_RESULT_VALUE_CANCELLATION;
+        case "skipped":
+            return CICD_PIPELINE_RESULT_VALUE_SKIP;
         default:
             return undefined;
     }
