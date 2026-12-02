@@ -220,7 +220,7 @@ describe("tracer", () => {
       headers: { a: "1", b: "2" },
     });
     expect(grpcConstructor).not.toHaveBeenCalled();
-    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith(fakeExporter);
+    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith({ exporter: fakeExporter });
     expect(loggerProviderConstructor).toHaveBeenCalledWith(
       expect.objectContaining({ processors: [fakeBatchProcessor] }),
     );
@@ -284,7 +284,7 @@ describe("tracer", () => {
       credentials: "ssl",
       metadata: { headers: { authorization: "Bearer token" } },
     });
-    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith(fakeExporter);
+    expect(batchLogRecordProcessorConstructor).toHaveBeenCalledWith({ exporter: fakeExporter });
     expect(loggerProviderConstructor).toHaveBeenCalledWith(
       expect.objectContaining({ processors: [fakeBatchProcessor] }),
     );

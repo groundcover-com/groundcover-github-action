@@ -39,23 +39,23 @@
   "dependencies": {
     "@actions/core": "^3.0.1",
     "@actions/github": "^9.1.1",
-    "@grpc/grpc-js": "^1.14.4",
+    "@grpc/grpc-js": "^1.14.7",
     "@octokit/openapi-types": "^27.0.0",
     "@octokit/request-error": "^7.1.2",
     "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/api-logs": "^0.213.0",
-    "@opentelemetry/context-async-hooks": "^2.11.0",
-    "@opentelemetry/core": "^2.6.0",
-    "@opentelemetry/exporter-logs-otlp-grpc": "^0.213.0",
-    "@opentelemetry/exporter-logs-otlp-proto": "^0.213.0",
-    "@opentelemetry/exporter-trace-otlp-grpc": "^0.213.0",
-    "@opentelemetry/exporter-trace-otlp-proto": "^0.213.0",
-    "@opentelemetry/resources": "^2.6.0",
-    "@opentelemetry/sdk-logs": "^0.213.0",
-    "@opentelemetry/sdk-trace-base": "^2.11.0",
+    "@opentelemetry/api-logs": "^0.223.2",
+    "@opentelemetry/context-async-hooks": "^2.12.1",
+    "@opentelemetry/core": "^2.12.1",
+    "@opentelemetry/exporter-logs-otlp-grpc": "^0.223.2",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.223.2",
+    "@opentelemetry/exporter-trace-otlp-grpc": "^0.223.2",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.223.2",
+    "@opentelemetry/resources": "^2.12.1",
+    "@opentelemetry/sdk-logs": "^0.223.2",
+    "@opentelemetry/sdk-trace-base": "^2.12.1",
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "fast-glob": "^3.3.3",
-    "fast-xml-parser": "^5.11.1",
+    "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3"
   },
   "devDependencies": {
@@ -81,7 +81,7 @@
     "ts-node": "^10.9.2",
     "tslib": "^2.8.1",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.69.0"
+    "typescript-eslint": "^8.74.0"
   },
   "engines": {
     "node": ">=24.0.0"

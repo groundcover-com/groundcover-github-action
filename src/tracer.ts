@@ -96,7 +96,7 @@ function createLoggerProvider(endpoint: string, headers: string, attributes: Att
   const resource = defaultResource().merge(resourceFromAttributes(attributes));
   const config: Record<string, unknown> = { resource };
   if (exporter) {
-    config["processors"] = [new BatchLogRecordProcessor(exporter)];
+    config["processors"] = [new BatchLogRecordProcessor({ exporter })];
   }
   const provider = new LoggerProvider(config);
 
