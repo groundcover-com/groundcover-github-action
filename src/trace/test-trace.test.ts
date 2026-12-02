@@ -222,7 +222,10 @@ describe("traceTestCases", () => {
   });
 
   it("emits no log record for failures without message or output", () => {
-    traceTestReports([aTestReport(aPackageName(), [aTestCase({ status: "failed" })])], aJobContext());
+    traceTestReports(
+      [aTestReport(aPackageName(), [aTestCase({ status: "failed", message: undefined })])],
+      aJobContext(),
+    );
 
     expect(emit).not.toHaveBeenCalled();
   });

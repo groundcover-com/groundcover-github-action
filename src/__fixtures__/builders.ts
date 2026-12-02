@@ -18,6 +18,11 @@ function aNumber(max = 100_000): number {
   return Math.floor(Math.random() * max) + 1;
 }
 
+/** Now, in whole seconds, as GitHub reports times. */
+function now(): Date {
+  return new Date(Math.floor(Date.now() / 1000) * 1000);
+}
+
 function aSha(): string {
   return Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
 }
@@ -34,8 +39,13 @@ function aJobName(): string {
   return `job-${unique()}`;
 }
 
-function aTestCase(overrides: Partial<TestCase> = {}): TestCase {
+/** A failed or errored test carries its failure message, as real reports do, unless one says it has none. */
+function aTestCase(overrides: Omit<Partial<TestCase>, "message"> & { message?: string | undefined } = {}): TestCase {
+  const failing = overrides.status === "failed" || overrides.status === "error";
+  const { message = "message" in overrides ? undefined : failing ? `failure-${unique()}` : undefined, ...rest } =
+    overrides;
   return {
+    ...(message === undefined ? {} : { message }),
     name: aTestName(),
     classname: aPackageName(),
     suite: aPackageName(),
@@ -43,12 +53,12 @@ function aTestCase(overrides: Partial<TestCase> = {}): TestCase {
     status: "passed",
     leaf: true,
     collateral: false,
-    ...overrides,
+    ...rest,
   };
 }
 
 function aJobContext(overrides: Partial<Job> = {}): CompletedJob {
-  const startedAt = new Date(Date.UTC(2020 + aNumber(5), aNumber(11), aNumber(27), aNumber(22), aNumber(58)));
+  const startedAt = now();
   return {
     id: aNumber(),
     run_id: aNumber(),
@@ -78,7 +88,7 @@ function aJobContext(overrides: Partial<Job> = {}): CompletedJob {
 }
 
 function aStep(overrides: Partial<Step> = {}): Step {
-  const startedAt = new Date(Date.UTC(2024, 0, 1, 0, 0, aNumber(50)));
+  const startedAt = now();
   return {
     name: `step-${unique()}`,
     number: aNumber(20),
@@ -91,12 +101,24 @@ function aStep(overrides: Partial<Step> = {}): Step {
 }
 
 /** By default the most common real run: a pull request's, whose head branch is the PR's. */
+function aRepository(): Pick<WorkflowRun["repository"], "name" | "full_name" | "owner" | "html_url"> {
+  const owner = `owner-${unique()}`;
+  const name = `repo-${unique()}`;
+  return {
+    name,
+    full_name: `${owner}/${name}`,
+    owner: { login: owner } as WorkflowRun["repository"]["owner"],
+    html_url: `https://github.com/${owner}/${name}`,
+  };
+}
+
 function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
   const pr = aPullRequest();
-  const owner = `owner-${unique()}`;
-  const repo = `repo-${unique()}`;
+  const repository = aRepository();
+  const owner = repository.owner.login;
+  const repo = repository.name;
   const id = aNumber();
-  const createdAt = new Date(Date.UTC(2024, 0, 1));
+  const createdAt = now();
   return {
     id,
     name: `workflow-${unique()}`,
@@ -127,13 +149,8 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     },
     actor: { login: `actor-${unique()}`, id: aNumber() },
     triggering_actor: { login: `actor-${unique()}`, id: aNumber() },
-    repository: {
-      name: repo,
-      full_name: `${owner}/${repo}`,
-      owner: { login: owner },
-      html_url: `https://github.com/${owner}/${repo}`,
-    },
-    head_repository: { full_name: `${owner}/${repo}` },
+    repository,
+    head_repository: { full_name: repository.full_name },
     ...overrides,
   } as WorkflowRun;
 }
@@ -168,5 +185,5 @@ function aPullRequest(overrides: { number?: number; baseRef?: string } = {}): Pu
   };
 }
 
-export { aStep, aWorkflowRun, aPullRequest, anAnnotation };
+export { aStep, aWorkflowRun, aPullRequest, aRepository, anAnnotation };
 export { aTestCase, aJobContext, aTestName, aPackageName, aJobName, aSha, aNumber, unique, type CompletedJob };

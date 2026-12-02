@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { RequestError } from "@octokit/request-error";
-import { aNumber, aPullRequest, aTestName, aWorkflowRun, unique } from "./__fixtures__/builders";
+import { aNumber, aPullRequest, aRepository, aSha, aTestName, aWorkflowRun, unique } from "./__fixtures__/builders";
 
 const core = {
   getInput: jest.fn<(name: string) => string>(),
@@ -111,6 +111,7 @@ describe("run branch coverage", () => {
   });
 
   it("exports job logs when exportLogs is enabled", async () => {
+    const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "apiKey") return "gc-secret";
@@ -123,7 +124,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository,
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -152,7 +153,7 @@ describe("run branch coverage", () => {
       "https://localhost",
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
-        "github.repository": "o/r",
+        "github.repository": repository.full_name,
         source: "github-actions",
       }),
     );
@@ -173,7 +174,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -202,7 +203,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -230,7 +231,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -269,7 +270,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -292,6 +293,7 @@ describe("run branch coverage", () => {
   });
 
   it("uses environment and workflow fallbacks for tracer attributes", async () => {
+    const repository = aRepository();
     process.env["OTEL_SERVICE_NAME"] = "svc-from-env";
     process.env["GITHUB_TOKEN"] = "token-from-env";
 
@@ -309,7 +311,7 @@ describe("run branch coverage", () => {
       run_attempt: undefined,
       name: null,
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository,
       pull_requests: null,
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -329,8 +331,8 @@ describe("run branch coverage", () => {
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
         "service.name": "svc-from-env",
-        "service.instance.id": "o/r/22/11/1",
-        "github.repository": "o/r",
+        "service.instance.id": `${repository.full_name}/22/11/1`,
+        "github.repository": repository.full_name,
         "service.version": "abc",
         source: "github-actions",
         workload: "22",
@@ -356,7 +358,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -376,6 +378,7 @@ describe("run branch coverage", () => {
   });
 
   it("prefers explicit inputs for service name, workload, headers, and run id", async () => {
+    const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "otlpHeaders") return "auth=token";
@@ -392,7 +395,7 @@ describe("run branch coverage", () => {
       run_attempt: 3,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository,
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -410,7 +413,7 @@ describe("run branch coverage", () => {
       expect.objectContaining({
         "service.name": "svc-input",
         workload: "payments",
-        "service.instance.id": "o/r/2/1/3",
+        "service.instance.id": `${repository.full_name}/2/1/3`,
       }),
     );
     expect(core.setSecret).toHaveBeenCalledWith("gc-secret");
@@ -440,7 +443,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "Workflow Name",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -469,6 +472,7 @@ describe("run branch coverage", () => {
   });
 
   it("falls back to workflow id when neither input, env, nor workflow name exist", async () => {
+    const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "apiKey") return "gc-secret";
@@ -480,7 +484,7 @@ describe("run branch coverage", () => {
       run_attempt: 2,
       name: null,
       head_sha: "def",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository,
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -496,7 +500,7 @@ describe("run branch coverage", () => {
       expect.objectContaining({
         "service.name": "99",
         workload: "99",
-        "service.instance.id": "o/r/99/4/2",
+        "service.instance.id": `${repository.full_name}/99/4/2`,
       }),
     );
     expect(core.setFailed).not.toHaveBeenCalled();
@@ -514,7 +518,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -546,7 +550,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -578,7 +582,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -605,7 +609,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       html_url: "https://github.com/o/r/actions/runs/42",
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
@@ -638,7 +642,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       html_url: "https://github.com/o/r/actions/runs/42",
       pull_requests: [{ number: 7 }, { number: 8 }],
       updated_at: "2024-01-01T00:00:00Z",
@@ -706,7 +710,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 10 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -743,7 +747,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 11 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -777,7 +781,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -806,7 +810,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }, { number: 8 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -835,7 +839,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -860,7 +864,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
     });
     listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
@@ -883,7 +887,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
     });
     listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
@@ -961,7 +965,7 @@ describe("run with testResultsArtifactPrefix", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r", name: "r", owner: { login: "o" }, html_url: "https://github.com/o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -1128,6 +1132,9 @@ describe("run context on the resource", () => {
     github.context.payload = {};
   });
 
+  const defaultBranch = "main";
+  const otherBranch = `branch-${unique()}`;
+
   function mockInputs(inputs: Record<string, string> = {}): void {
     const all: Record<string, string> = { groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", ...inputs };
     core.getInput.mockImplementation((name: string) => all[name] ?? "");
@@ -1139,7 +1146,6 @@ describe("run context on the resource", () => {
   }
 
   it("describes the repository and the run on the resource every span inherits", async () => {
-    const defaultBranch = `default-${unique()}`;
     github.context.payload = { repository: { default_branch: defaultBranch } };
     const pr = aPullRequest();
     const workflowRun = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
@@ -1169,7 +1175,7 @@ describe("run context on the resource", () => {
   });
 
   it("keeps github.repository on the resource in both mode, the default", async () => {
-    github.context.payload = { repository: { default_branch: "main" } };
+    github.context.payload = { repository: { default_branch: defaultBranch } };
     const workflowRun = aWorkflowRun();
     getWorkflowRun.mockResolvedValue(workflowRun);
     mockInputs();
@@ -1194,7 +1200,7 @@ describe("run context on the resource", () => {
     { event: "release", trigger: "release" },
     { event: "issue_comment", trigger: "other" },
   ])("maps the $event event to the $trigger trigger and keeps the event beside it", async ({ event, trigger }) => {
-    github.context.payload = { repository: { default_branch: "main" } };
+    github.context.payload = { repository: { default_branch: defaultBranch } };
     getWorkflowRun.mockResolvedValue(aWorkflowRun({ event }));
     mockInputs({ attributeNames: "canonical" });
 
@@ -1207,12 +1213,12 @@ describe("run context on the resource", () => {
   });
 
   it("takes a merge-queue run's change id from its queue branch", async () => {
-    github.context.payload = { repository: { default_branch: "main" } };
+    github.context.payload = { repository: { default_branch: defaultBranch } };
     const prNumber = aNumber();
     const workflowRun = aWorkflowRun({
       event: "merge_group",
       pull_requests: [],
-      head_branch: `gh-readonly-queue/main/pr-${prNumber}-${"a".repeat(40)}`,
+      head_branch: `gh-readonly-queue/${defaultBranch}/pr-${prNumber}-${aSha()}`,
     });
     getWorkflowRun.mockResolvedValue(workflowRun);
     mockInputs();
@@ -1223,38 +1229,44 @@ describe("run context on the resource", () => {
   });
 
   it.each([
-    { target: "a push to the default branch", event: "push", headBranch: "main", pullRequests: [], expected: true },
-    { target: "a push to another branch", event: "push", headBranch: "feature", pullRequests: [], expected: false },
+    {
+      target: "a push to the default branch",
+      event: "push",
+      headBranch: defaultBranch,
+      pullRequests: [],
+      expected: true,
+    },
+    { target: "a push to another branch", event: "push", headBranch: otherBranch, pullRequests: [], expected: false },
     {
       target: "a pull request into the default branch",
       event: "pull_request",
-      headBranch: "feature",
-      pullRequests: [aPullRequest({ baseRef: "main" })],
+      headBranch: otherBranch,
+      pullRequests: [aPullRequest({ baseRef: defaultBranch })],
       expected: true,
     },
     {
       target: "a pull request into another branch",
       event: "pull_request",
-      headBranch: "main",
-      pullRequests: [aPullRequest({ baseRef: "release" })],
+      headBranch: defaultBranch,
+      pullRequests: [aPullRequest({ baseRef: otherBranch })],
       expected: false,
     },
     {
       target: "a merge queue onto the default branch",
       event: "merge_group",
-      headBranch: `gh-readonly-queue/main/pr-7-${"a".repeat(40)}`,
+      headBranch: `gh-readonly-queue/${defaultBranch}/pr-${aNumber()}-${aSha()}`,
       pullRequests: [],
       expected: true,
     },
     {
       target: "a merge queue onto another branch",
       event: "merge_group",
-      headBranch: `gh-readonly-queue/release/pr-7-${"a".repeat(40)}`,
+      headBranch: `gh-readonly-queue/${otherBranch}/pr-${aNumber()}-${aSha()}`,
       pullRequests: [],
       expected: false,
     },
   ])("marks whether $target runs on the default branch", async ({ event, headBranch, pullRequests, expected }) => {
-    github.context.payload = { repository: { default_branch: "main" } };
+    github.context.payload = { repository: { default_branch: defaultBranch } };
     getWorkflowRun.mockResolvedValue(aWorkflowRun({ event, head_branch: headBranch, pull_requests: pullRequests }));
     mockInputs({ attributeNames: "canonical" });
 
@@ -1265,8 +1277,10 @@ describe("run context on the resource", () => {
 
   it("can't tell whether a fork's pull request targets the default branch, so leaves it out", async () => {
     // GitHub lists no pull requests on a run from a fork, so its base branch is unknown.
-    github.context.payload = { repository: { default_branch: "main" } };
-    getWorkflowRun.mockResolvedValue(aWorkflowRun({ event: "pull_request", head_branch: "main", pull_requests: [] }));
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    getWorkflowRun.mockResolvedValue(
+      aWorkflowRun({ event: "pull_request", head_branch: defaultBranch, pull_requests: [] }),
+    );
     mockInputs({ attributeNames: "canonical" });
 
     await run();
@@ -1275,14 +1289,14 @@ describe("run context on the resource", () => {
   });
 
   it("looks up the default branch when the event payload doesn't carry it", async () => {
-    const defaultBranch = `default-${unique()}`;
-    getDefaultBranch.mockResolvedValue(defaultBranch);
+    const lookedUp = `default-${unique()}`;
+    getDefaultBranch.mockResolvedValue(lookedUp);
     getWorkflowRun.mockResolvedValue(aWorkflowRun());
     mockInputs();
 
     await run();
 
-    expect(resource()["cicd.default_branch"]).toBe(defaultBranch);
+    expect(resource()["cicd.default_branch"]).toBe(lookedUp);
   });
 
   it("exports without a default branch when the repository can't be read", async () => {
@@ -1303,7 +1317,7 @@ describe("run context on the resource", () => {
   });
 
   it.each(["both", "canonical"])("traces the run with attributeNames %s", async (attributeNames) => {
-    github.context.payload = { repository: { default_branch: "main" } };
+    github.context.payload = { repository: { default_branch: defaultBranch } };
     getWorkflowRun.mockResolvedValue(aWorkflowRun());
     mockInputs({ attributeNames });
 
@@ -1313,7 +1327,7 @@ describe("run context on the resource", () => {
   });
 
   it("traces the run with both name sets when attributeNames is not set", async () => {
-    github.context.payload = { repository: { default_branch: "main" } };
+    github.context.payload = { repository: { default_branch: defaultBranch } };
     getWorkflowRun.mockResolvedValue(aWorkflowRun());
     mockInputs();
 
