@@ -176,18 +176,34 @@ describe("CI attribute names", () => {
     trace.disable();
   });
 
+  /**
+   * Whatever a test leaves out comes from a real failing pull-request run, so every span level and
+   * log record kind appears: a failed step, a failed test among passed and skipped ones, an annotation,
+   * log lines inside and outside the step, labels on the PR and the run's test results.
+   */
   function exportRun(attributeNames: AttributeNames, input: RunInput = {}): ExportedRun {
-    const run = input.run ?? aWorkflowRun();
-    const job = input.job ?? aJobContext({ steps: [aStep()] });
-    const reports = input.reports ?? [{ name: aPackageName(), cases: [aTestCase()] }];
+    const run = input.run ?? aWorkflowRun({ conclusion: "failure" });
+    const job = input.job ?? aJobContext({ conclusion: "failure", steps: [aStep({ conclusion: "failure" })] });
+    const reports = input.reports ?? [
+      {
+        name: aPackageName(),
+        cases: [aTestCase(), aTestCase({ status: "failed", message: "boom" }), aTestCase({ status: "skipped" })],
+      },
+    ];
+    const step = job.steps?.[0];
+    const report = reports[0];
+    if (!(step && report)) throw new Error("exportRun needs a step and a report");
+    const jobLog =
+      input.jobLog ?? [aLogLineDuring(step, "in the step"), "2001-01-01T00:00:00.0000000Z outside"].join("\n");
+    const pr = run.pull_requests?.[0];
     traceWorkflowRun(
       run,
       [job],
-      { [job.id]: input.annotations ?? [] },
-      input.prLabels ?? {},
+      { [job.id]: input.annotations ?? [anAnnotation()] },
+      input.prLabels ?? (pr ? { [pr.number]: [`label-${unique()}`] } : {}),
       undefined,
-      input.testResults,
-      input.jobLog ? { [job.id]: input.jobLog } : {},
+      input.testResults ?? aTestResultsSummary(),
+      { [job.id]: jobLog },
       { [job.id]: reports },
       attributeNames,
     );
@@ -197,9 +213,6 @@ describe("CI attribute names", () => {
       if (!span) throw new Error(`no span named ${name}`);
       return span;
     };
-    const step = job.steps?.[0];
-    const report = reports[0];
-    if (!(step && report)) throw new Error("exportRun needs a step and a report");
     return {
       run: spanNamed(`RUN ${run.name}`),
       queue: spanNamed("Queued"),
@@ -214,18 +227,7 @@ describe("CI attribute names", () => {
 
   describe("in canonical mode", () => {
     it("sends only the schema's keys, per span level and log record kind", () => {
-      const step = aStep({ conclusion: "failure" });
-      const pr = aPullRequest();
-      const failed = aTestCase({ status: "failed", message: "boom" });
-      const exported = exportRun("canonical", {
-        run: aWorkflowRun({ event: "pull_request", pull_requests: [pr], conclusion: "failure" }),
-        job: aJobContext({ steps: [step], conclusion: "failure", name: "build and test" }),
-        reports: [{ name: aPackageName(), cases: [aTestCase(), failed, aTestCase({ status: "skipped" })] }],
-        annotations: [anAnnotation()],
-        jobLog: [aLogLineDuring(step, "in the step"), "2001-01-01T00:00:00.0000000Z outside any step"].join("\n"),
-        testResults: aTestResultsSummary(),
-        prLabels: { [pr.number]: ["a-label"] },
-      });
+      const exported = exportRun("canonical");
 
       const outsideSchema = (attributes: Attributes, allowed: string[]): string[] =>
         Object.keys(attributes).filter((key) => !allowed.includes(key));
@@ -253,7 +255,6 @@ describe("CI attribute names", () => {
     it("never records a negative wait for a runner", () => {
       const startedAt = new Date(Date.UTC(2024, 0, 1));
       const job = aJobContext({
-        steps: [aStep()],
         started_at: startedAt.toISOString(),
         created_at: new Date(startedAt.getTime() + aNumber(60) * 1000).toISOString(),
       });
@@ -264,17 +265,7 @@ describe("CI attribute names", () => {
     });
 
     it("sends no github.* key on any span or log record", () => {
-      const step = aStep();
-      const pr = aPullRequest();
-      const exported = exportRun("canonical", {
-        run: aWorkflowRun({ event: "pull_request", pull_requests: [pr], conclusion: "failure" }),
-        job: aJobContext({ steps: [step], conclusion: "failure" }),
-        reports: [{ name: aPackageName(), cases: [aTestCase({ status: "failed", message: "boom" })] }],
-        annotations: [anAnnotation()],
-        jobLog: [aLogLineDuring(step, "in the step"), "2001-01-01T00:00:00.0000000Z outside any step"].join("\n"),
-        testResults: aTestResultsSummary(),
-        prLabels: { [pr.number]: ["a-label"] },
-      });
+      const exported = exportRun("canonical");
 
       const keys = [...exported.spans.map((s) => s.attributes), ...exported.logs.map((l) => l.attributes)].flatMap(
         (attributes) => Object.keys(attributes),
@@ -285,7 +276,7 @@ describe("CI attribute names", () => {
     it("describes the run with cicd.* and vcs.* keys and generic cicd.* ones", () => {
       const pr = aPullRequest();
       const labels = ["first-label", "second-label"];
-      const run = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
+      const run = aWorkflowRun({ pull_requests: [pr] });
 
       const { run: span } = exportRun("canonical", { run, prLabels: { [pr.number]: labels } });
 
@@ -318,7 +309,7 @@ describe("CI attribute names", () => {
     });
 
     it("titles the change only on pull-request runs", () => {
-      const { run } = exportRun("canonical", { run: aWorkflowRun({ event: "push", pull_requests: [aPullRequest()] }) });
+      const { run } = exportRun("canonical", { run: aWorkflowRun({ event: "push" }) });
 
       expect(run.attributes).not.toHaveProperty(["vcs.change.title"]);
     });
@@ -373,7 +364,7 @@ describe("CI attribute names", () => {
     });
 
     it("identifies the job with cicd.pipeline.task.* and cicd.worker.*", () => {
-      const job = aJobContext({ steps: [aStep()], labels: ["ubuntu-latest", "x64"] });
+      const job = aJobContext({ labels: ["ubuntu-latest", "x64"] });
 
       const { job: span } = exportRun("canonical", { job });
 
@@ -392,7 +383,6 @@ describe("CI attribute names", () => {
       const createdAt = new Date(Date.UTC(2024, 0, 1));
       const waitSeconds = aNumber(600);
       const job = aJobContext({
-        steps: [aStep()],
         created_at: createdAt.toISOString(),
         started_at: new Date(createdAt.getTime() + waitSeconds * 1000).toISOString(),
       });
@@ -406,7 +396,7 @@ describe("CI attribute names", () => {
       const failure = anAnnotation({ annotation_level: "failure" });
       const warning = anAnnotation({ annotation_level: "warning" });
       const notice = anAnnotation({ annotation_level: "notice" });
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
 
       const { logs } = exportRun("canonical", { job, annotations: [failure, warning, notice] });
 
@@ -454,7 +444,7 @@ describe("CI attribute names", () => {
     });
 
     it("names the job's own log record with its task keys", () => {
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
 
       const { logs } = exportRun("canonical", { job, jobLog: "2001-01-01T00:00:00.0000000Z outside any step" });
 
@@ -467,7 +457,7 @@ describe("CI attribute names", () => {
     });
 
     it("describes a test report with its job's task identity and cicd.tests.* rollups", () => {
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
       const report = {
         name: aPackageName(),
         cases: [aTestCase({ status: "passed" }), aTestCase({ status: "failed" })],
@@ -487,7 +477,7 @@ describe("CI attribute names", () => {
     });
 
     it("names a test case with test.case.* and test.suite.name, and its gaps with cicd.test.*", () => {
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
       const passed = aTestCase({ status: "passed" });
       const failed = aTestCase({ status: "failed", message: "boom" });
 
@@ -532,7 +522,7 @@ describe("CI attribute names", () => {
     });
 
     it("names a failed test's log record like its span", () => {
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
       const failed = aTestCase({ status: "failed", message: "boom" });
 
       const { logs } = exportRun("canonical", { job, reports: [{ name: aPackageName(), cases: [failed] }] });
@@ -603,7 +593,7 @@ describe("CI attribute names", () => {
       ({ jobConclusion, expected, result, status }) => {
         const exported = exportRun("canonical", {
           run: aWorkflowRun({ status: "in_progress", conclusion: null }),
-          job: aJobContext({ conclusion: jobConclusion, steps: [aStep()] }),
+          job: aJobContext({ conclusion: jobConclusion }),
         });
 
         expect(exported.run.attributes["cicd.conclusion"]).toBe(expected);
@@ -619,7 +609,7 @@ describe("CI attribute names", () => {
       { conclusion: "cancelled", expected: "cancelled" },
       { conclusion: "skipped", expected: "skipped" },
     ] as const)("gives a job that ended $conclusion the conclusion $expected", ({ conclusion, expected }) => {
-      const { job } = exportRun("canonical", { job: aJobContext({ conclusion, steps: [aStep()] }) });
+      const { job } = exportRun("canonical", { job: aJobContext({ conclusion }) });
 
       expect(job.attributes["cicd.conclusion"]).toBe(expected);
     });
@@ -703,7 +693,7 @@ describe("CI attribute names", () => {
   describe("in both mode", () => {
     it("keeps the old run keys beside the canonical ones", () => {
       const pr = aPullRequest();
-      const run = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
+      const run = aWorkflowRun({ pull_requests: [pr] });
 
       const { run: span } = exportRun("both", {
         run,
@@ -739,7 +729,7 @@ describe("CI attribute names", () => {
 
     it("keeps the old job keys beside the canonical ones", () => {
       const annotation = anAnnotation();
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
 
       const { job: span } = exportRun("both", { job, annotations: [annotation] });
 
@@ -780,7 +770,7 @@ describe("CI attribute names", () => {
     });
 
     it("keeps the old test report and test case keys beside the canonical ones", () => {
-      const job = aJobContext({ steps: [aStep()] });
+      const job = aJobContext();
       const report = { name: aPackageName(), cases: [aTestCase()] };
       const testCase = report.cases[0];
       if (!testCase) throw new Error("no test case");

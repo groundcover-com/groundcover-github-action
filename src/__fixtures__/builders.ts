@@ -66,7 +66,7 @@ function aJobContext(overrides: Partial<Job> = {}): CompletedJob {
     created_at: startedAt.toISOString(),
     started_at: startedAt.toISOString(),
     completed_at: new Date(startedAt.getTime() + aNumber(600) * 1000).toISOString(),
-    steps: [],
+    steps: [aStep()],
     check_run_url: `https://api.github.com/repos/acme/repo/check-runs/${aNumber()}`,
     labels: ["ubuntu-latest"],
     runner_id: aNumber(),
@@ -90,7 +90,9 @@ function aStep(overrides: Partial<Step> = {}): Step {
   };
 }
 
+/** By default the most common real run: a pull request's, whose head branch is the PR's. */
 function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
+  const pr = aPullRequest();
   const owner = `owner-${unique()}`;
   const repo = `repo-${unique()}`;
   const id = aNumber();
@@ -102,7 +104,7 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     workflow_id: aNumber(),
     run_number: aNumber(),
     run_attempt: aNumber(5),
-    event: "push",
+    event: "pull_request",
     status: "completed",
     conclusion: "success",
     url: `https://api.github.com/repos/${owner}/${repo}/actions/runs/${id}`,
@@ -110,10 +112,10 @@ function aWorkflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     created_at: createdAt.toISOString(),
     updated_at: new Date(createdAt.getTime() + 3_600_000).toISOString(),
     run_started_at: createdAt.toISOString(),
-    head_branch: `branch-${unique()}`,
-    head_sha: aSha(),
+    head_branch: pr.head.ref,
+    head_sha: pr.head.sha,
     path: ".github/workflows/ci.yml",
-    pull_requests: [],
+    pull_requests: [pr],
     referenced_workflows: [],
     head_commit: {
       id: aSha(),
