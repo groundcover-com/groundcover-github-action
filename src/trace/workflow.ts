@@ -19,7 +19,7 @@ import {
   CICD_PIPELINE_RUN_STATE_VALUE_PENDING,
 } from "@opentelemetry/semantic-conventions/incubating";
 import type { TestResultsSummary } from "../test-results";
-import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
+import { conclusionToAttributes, finishedJobsConclusion, markError, toConclusion } from "./conclusion";
 import { traceJob } from "./job";
 import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
 import type { TestReport } from "./test-trace";
@@ -38,7 +38,9 @@ function traceWorkflowRun(
   const tracer = trace.getTracer("otel-cicd-export-action");
 
   const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
-  const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status);
+  const conclusion =
+    toConclusion(workflowRun.conclusion, workflowRun.status) ??
+    (workflowRun.status === "completed" ? undefined : finishedJobsConclusion(jobs));
   const attributes = {
     ...conclusionToAttributes("run", conclusion),
     ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),

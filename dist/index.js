@@ -50778,6 +50778,15 @@ function toConclusion(conclusion, status) {
             return undefined;
     }
 }
+const SEVERITY = ["failure", "timed_out", "cancelled", "success", "skipped"];
+/**
+ * A run exported from inside itself has no conclusion yet; it can only report the jobs that
+ * finished before the export, by the precedence GitHub uses to conclude a run.
+ */
+function finishedJobsConclusion(jobs) {
+    const conclusions = new Set(jobs.map((job) => toConclusion(job.conclusion)));
+    return SEVERITY.find((conclusion) => conclusions.has(conclusion));
+}
 function testConclusion(status) {
     switch (status) {
         case "passed":
@@ -51518,7 +51527,8 @@ function annotationsToAttributes(annotations) {
 function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both") {
     const tracer = trace.getTracer("otel-cicd-export-action");
     const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
-    const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status);
+    const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status) ??
+        (workflowRun.status === "completed" ? undefined : finishedJobsConclusion(jobs));
     const attributes = {
         ...conclusionToAttributes("run", conclusion),
         ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),
@@ -95021,12 +95031,12 @@ function createLoggerProvider(endpoint, headers, attributes) {
             });
         }
     }
-    // Cast through unknown to bridge the version mismatch between @opentelemetry/resources 1.x
-    // (trace SDK) and 2.x (sdk-logs). The runtime shape is identical.
     const resource = defaultResource().merge(resourceFromAttributes(attributes));
     const config = { resource };
     if (exporter) {
-        config["processors"] = [new BatchLogRecordProcessor({ exporter })];
+        // Like spans, every record is queued before the final flush, and the default queue (2048)
+        // silently drops the rest. The flush sends batches one at a time, so no concurrency limit.
+        config["processors"] = [new BatchLogRecordProcessor({ exporter, maxQueueSize: 65_536 })];
     }
     const provider = new LoggerProvider(config);
     logs.setGlobalLoggerProvider(provider);

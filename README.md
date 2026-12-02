@@ -122,6 +122,9 @@ jobs:
 
 You can also add the export step directly to your existing workflow. Use `if: always()` so it runs even when earlier jobs fail.
 
+> [!WARNING]
+> Prefer the separate workflow above. An export inside the workflow sees only the jobs that finished before it, because the run is still in progress. Jobs that run after the export, or in parallel with it, are missing from the trace. The run's `cicd.conclusion` is then the outcome of the jobs that finished before the export: `failure` if any of them failed, else `timed_out`, else `cancelled`, else `success`. Make the export the last job, with `needs:` on every other job.
+
 ```yaml
 name: CI
 

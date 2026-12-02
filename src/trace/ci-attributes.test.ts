@@ -595,6 +595,22 @@ describe("CI attribute names", () => {
     });
 
     it.each([
+      { jobConclusion: "success", expected: "success", status: SpanStatusCode.UNSET },
+      { jobConclusion: "failure", expected: "failure", status: SpanStatusCode.ERROR },
+    ] as const)(
+      "concludes a run still in progress with its finished jobs' outcome, $expected",
+      ({ jobConclusion, expected, status }) => {
+        const exported = exportRun("canonical", {
+          run: aWorkflowRun({ status: "in_progress", conclusion: null }),
+          job: aJobContext({ conclusion: jobConclusion, steps: [aStep()] }),
+        });
+
+        expect(exported.run.attributes["cicd.conclusion"]).toBe(expected);
+        expect(exported.run.status.code).toBe(status);
+      },
+    );
+
+    it.each([
       { conclusion: "success", expected: "success" },
       { conclusion: "failure", expected: "failure" },
       { conclusion: "timed_out", expected: "timed_out" },

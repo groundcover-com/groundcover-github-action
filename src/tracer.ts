@@ -91,12 +91,12 @@ function createLoggerProvider(endpoint: string, headers: string, attributes: Att
     }
   }
 
-  // Cast through unknown to bridge the version mismatch between @opentelemetry/resources 1.x
-  // (trace SDK) and 2.x (sdk-logs). The runtime shape is identical.
   const resource = defaultResource().merge(resourceFromAttributes(attributes));
   const config: Record<string, unknown> = { resource };
   if (exporter) {
-    config["processors"] = [new BatchLogRecordProcessor({ exporter })];
+    // Like spans, every record is queued before the final flush, and the default queue (2048)
+    // silently drops the rest. The flush sends batches one at a time, so no concurrency limit.
+    config["processors"] = [new BatchLogRecordProcessor({ exporter, maxQueueSize: 65_536 })];
   }
   const provider = new LoggerProvider(config);
 

@@ -28,6 +28,17 @@ function toConclusion(conclusion: string | null | undefined, status?: string | n
   }
 }
 
+const SEVERITY: Conclusion[] = ["failure", "timed_out", "cancelled", "success", "skipped"];
+
+/**
+ * A run exported from inside itself has no conclusion yet; it can only report the jobs that
+ * finished before the export, by the precedence GitHub uses to conclude a run.
+ */
+function finishedJobsConclusion(jobs: { conclusion: string | null }[]): Conclusion | undefined {
+  const conclusions = new Set(jobs.map((job) => toConclusion(job.conclusion)));
+  return SEVERITY.find((conclusion) => conclusions.has(conclusion));
+}
+
 function testConclusion(status: TestCase["status"]): "success" | "failure" | "skipped" {
   switch (status) {
     case "passed":
@@ -63,4 +74,13 @@ function markError(span: Span, conclusion: Conclusion | undefined, message?: str
   }
 }
 
-export { conclusionToAttributes, isError, markError, reportConclusion, testConclusion, toConclusion, type Conclusion };
+export {
+  finishedJobsConclusion,
+  conclusionToAttributes,
+  isError,
+  markError,
+  reportConclusion,
+  testConclusion,
+  toConclusion,
+  type Conclusion,
+};
