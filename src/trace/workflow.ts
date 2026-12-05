@@ -1,13 +1,5 @@
 import type { components } from "@octokit/openapi-types";
-import {
-  type Attributes,
-  type Context,
-  context,
-  ROOT_CONTEXT,
-  SpanKind,
-  SpanStatusCode,
-  trace,
-} from "@opentelemetry/api";
+import { type Attributes, type Context, context, ROOT_CONTEXT, SpanKind, trace } from "@opentelemetry/api";
 import {
   ATTR_CICD_PIPELINE_ACTION_NAME,
   ATTR_CICD_PIPELINE_NAME,
@@ -26,9 +18,10 @@ import {
   CICD_PIPELINE_RUN_STATE_VALUE_FINALIZING,
   CICD_PIPELINE_RUN_STATE_VALUE_PENDING,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { ATTR_ERROR_TYPE } from "@opentelemetry/semantic-conventions";
 import type { TestResultsSummary } from "../test-results";
+import { type Conclusion, conclusionToAttributes, finishedJobsConclusion, markError, toConclusion } from "./conclusion";
 import { traceJob } from "./job";
+import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
 import type { TestReport } from "./test-trace";
 
 function traceWorkflowRun(
@@ -40,17 +33,27 @@ function traceWorkflowRun(
   testResults?: TestResultsSummary,
   jobLogs?: Record<number, string>,
   testReportsByJobId?: Record<number, TestReport[]>,
+  attributeNames: AttributeNames = "both",
 ): string {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
   const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
+  const conclusion =
+    toConclusion(workflowRun.conclusion, workflowRun.status) ??
+    (workflowRun.status === "completed" ? undefined : finishedJobsConclusion(jobs));
   const attributes = {
-    ...workflowRunToAttributes(workflowRun, prLabels),
-    ...testResultsToAttributes(testResults),
+    ...conclusionToAttributes("run", conclusion),
+    ...workflowRunToAttributes(workflowRun, prLabels, attributeNames),
+    [ATTR_CICD_PIPELINE_RESULT]:
+      toPipelineResult(workflowRun.status, workflowRun.conclusion) ?? conclusionToPipelineResult(conclusion),
+    ...testResultsToAttributes(testResults, attributeNames),
+    // An unfinished run has no conclusion of its own; its finished jobs' failure still counts.
+    ...legacy(attributeNames, {
+      error: workflowRun.conclusion === "failure" || (workflowRun.conclusion === null && conclusion === "failure"),
+    }),
   };
   const activeContext = parentContext ?? ROOT_CONTEXT;
 
-  const pipelineResult = toPipelineResult(workflowRun.status, workflowRun.conclusion);
   const spanOptions = {
     attributes,
     startTime,
@@ -63,12 +66,7 @@ function traceWorkflowRun(
   const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
 
   return tracer.startActiveSpan(spanName, spanOptions, activeContext, (rootSpan) => {
-    const isFailure =
-      pipelineResult === CICD_PIPELINE_RESULT_VALUE_FAILURE || pipelineResult === CICD_PIPELINE_RESULT_VALUE_ERROR;
-    if (isFailure) {
-      rootSpan.setStatus({ code: SpanStatusCode.ERROR });
-      rootSpan.setAttribute(ATTR_ERROR_TYPE, workflowRun.conclusion ?? workflowRun.status ?? "unknown");
-    }
+    markError(rootSpan, conclusion);
 
     if (jobs.length > 0) {
       // "Queued" span represents the time between the workflow started and the earliest job pickup
@@ -77,13 +75,17 @@ function traceWorkflowRun(
         return t < min ? t : min;
       }, Infinity);
       if (Number.isFinite(earliestStart)) {
-        const queuedSpan = tracer.startSpan("Queued", { startTime }, context.active());
+        const queuedSpan = tracer.startSpan(
+          "Queued",
+          { startTime, attributes: conclusionToAttributes("queue", "success") },
+          context.active(),
+        );
         queuedSpan.end(new Date(earliestStart));
       }
     }
 
     for (const job of jobs) {
-      traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id]);
+      traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
     }
 
     rootSpan.end(new Date(workflowRun.updated_at));
@@ -91,33 +93,73 @@ function traceWorkflowRun(
   });
 }
 
-function testResultsToAttributes(testResults: TestResultsSummary | undefined): Attributes {
+function testResultsToAttributes(
+  testResults: TestResultsSummary | undefined,
+  attributeNames: AttributeNames,
+): Attributes {
   if (!testResults) {
     return {};
   }
 
   return {
-    "test.suites": testResults.suites,
-    "test.total": testResults.total,
-    "test.passed": testResults.passed,
-    "test.failed": testResults.failed,
-    "test.skipped": testResults.skipped,
-    "test.errors": testResults.errors,
-    "test.duration": testResults.duration,
+    "cicd.tests.suites": testResults.suites,
+    "cicd.tests.total": testResults.total,
+    "cicd.tests.passed": testResults.passed,
+    "cicd.tests.failed": testResults.failed,
+    "cicd.tests.skipped": testResults.skipped,
+    "cicd.tests.errors": testResults.errors,
+    "cicd.tests.duration": testResults.duration,
+    ...legacy(attributeNames, {
+      "test.suites": testResults.suites,
+      "test.total": testResults.total,
+      "test.passed": testResults.passed,
+      "test.failed": testResults.failed,
+      "test.skipped": testResults.skipped,
+      "test.errors": testResults.errors,
+      "test.duration": testResults.duration,
+    }),
   };
 }
 
 function workflowRunToAttributes(
   workflowRun: components["schemas"]["workflow-run"],
   prLabels: Record<number, string[]>,
+  attributeNames: AttributeNames,
 ): Attributes {
+  const base = baseRef(workflowRun);
+  const firstPR = workflowRun.pull_requests?.[0];
+  const id = changeId(workflowRun);
+  const headCommit = workflowRun.head_commit;
   return {
     [ATTR_CICD_PIPELINE_ACTION_NAME]: CICD_PIPELINE_ACTION_NAME_VALUE_RUN,
-    [ATTR_CICD_PIPELINE_NAME]: workflowRun.name ?? undefined,
-    [ATTR_CICD_PIPELINE_RESULT]: toPipelineResult(workflowRun.status, workflowRun.conclusion),
-    [ATTR_CICD_PIPELINE_RUN_ID]: workflowRun.id,
     [ATTR_CICD_PIPELINE_RUN_URL_FULL]: workflowRun.html_url,
     [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
+    "cicd.pipeline.run.origin": "ci",
+    "cicd.pipeline.run.number": workflowRun.run_number,
+    "cicd.pipeline.run.actor": workflowRun.actor?.login,
+    "cicd.pipeline.run.triggering_actor": workflowRun.triggering_actor?.login,
+    "cicd.pipeline.file": workflowRun.path,
+    "cicd.commit.message": headCommit?.message,
+    "cicd.commit.author.name": headCommit?.author?.name,
+    "cicd.commit.author.email": headCommit?.author?.email,
+    "cicd.commit.timestamp": headCommit?.timestamp,
+    "vcs.ref.base.name": base?.name,
+    "vcs.ref.base.revision": base?.revision,
+    "vcs.change.id": id,
+    ...(toTrigger(workflowRun.event) === "pull_request" ? { "vcs.change.title": workflowRun.display_title } : {}),
+    ...(firstPR ? { "cicd.change.labels": prLabels[firstPR.number] } : {}),
+    ...legacy(attributeNames, legacyWorkflowRunAttributes(workflowRun, prLabels)),
+  };
+}
+
+/** Everything 4.2.0 sent on the run span. */
+function legacyWorkflowRunAttributes(
+  workflowRun: components["schemas"]["workflow-run"],
+  prLabels: Record<number, string[]>,
+): Attributes {
+  return {
+    [ATTR_CICD_PIPELINE_NAME]: workflowRun.name ?? undefined,
+    [ATTR_CICD_PIPELINE_RUN_ID]: String(workflowRun.id),
     "github.workflow_id": workflowRun.workflow_id,
     "github.run_id": workflowRun.id,
     "github.run_number": workflowRun.run_number,
@@ -151,7 +193,6 @@ function workflowRunToAttributes(
     "github.actor": workflowRun.actor?.login,
     "github.triggering_actor": workflowRun.triggering_actor?.login,
     "github.repository": workflowRun.repository.full_name,
-    error: workflowRun.conclusion === "failure",
     ...prsToAttributes(workflowRun.pull_requests, workflowRun.repository.html_url, prLabels),
   };
 }
@@ -178,6 +219,24 @@ function toPipelineResult(
       return CICD_PIPELINE_RESULT_VALUE_SKIP;
     case "timed_out":
       return CICD_PIPELINE_RESULT_VALUE_TIMEOUT;
+    default:
+      return undefined;
+  }
+}
+
+/** An unfinished run's result comes from its finished jobs, like its conclusion. */
+function conclusionToPipelineResult(conclusion: Conclusion | undefined): string | undefined {
+  switch (conclusion) {
+    case "success":
+      return CICD_PIPELINE_RESULT_VALUE_SUCCESS;
+    case "failure":
+      return CICD_PIPELINE_RESULT_VALUE_FAILURE;
+    case "timed_out":
+      return CICD_PIPELINE_RESULT_VALUE_TIMEOUT;
+    case "cancelled":
+      return CICD_PIPELINE_RESULT_VALUE_CANCELLATION;
+    case "skipped":
+      return CICD_PIPELINE_RESULT_VALUE_SKIP;
     default:
       return undefined;
   }
@@ -270,4 +329,4 @@ function prsToAttributes(
   return attributes;
 }
 
-export { traceWorkflowRun };
+export { traceWorkflowRun, type AttributeNames };

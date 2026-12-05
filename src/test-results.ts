@@ -64,6 +64,8 @@ const parser = new XMLParser({
   // Go's encoding/xml escapes tabs and newlines as numeric character references
   // (`&#x9;`, `&#xA;`), which the parser only decodes with htmlEntities on.
   // Without it a gotestsum failure body reaches the span still escaped.
+  // Its replacement, entityDecoder, means building a decoder from the parser's own dependency.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   htmlEntities: true,
 });
 

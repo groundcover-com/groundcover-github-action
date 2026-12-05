@@ -25,7 +25,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: groundcover-com/groundcover-github-action@v4
+      - uses: groundcover-com/groundcover-github-action@v5
         with:
           groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
           apiKey: ${{ secrets.GC_API_KEY }}
@@ -49,7 +49,7 @@ Use the Quick Start example above, then configure these two secrets in your repo
 Minimal groundcover setup:
 
 ```yaml
-- uses: groundcover-com/groundcover-github-action@v4
+- uses: groundcover-com/groundcover-github-action@v5
   with:
     groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
     apiKey: ${{ secrets.GC_API_KEY }}
@@ -111,7 +111,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: groundcover-com/groundcover-github-action@v4
+      - uses: groundcover-com/groundcover-github-action@v5
         with:
           groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
           apiKey: ${{ secrets.GC_API_KEY }}
@@ -121,6 +121,9 @@ jobs:
 ### Basic - Same Workflow
 
 You can also add the export step directly to your existing workflow. Use `if: always()` so it runs even when earlier jobs fail.
+
+> [!WARNING]
+> Prefer the separate workflow above. An export inside the workflow sees only the jobs that finished before it, because the run is still in progress. Jobs that run after the export, or in parallel with it, are missing from the trace. The run's `cicd.conclusion` is then the outcome of the jobs that finished before the export: `failure` if any of them failed, else `timed_out`, else `cancelled`, else `success`, or `skipped` when every one was skipped. With no finished job, the run has no conclusion. The same applies to any run exported before it completes. Make the export the last job, with `needs:` on every other job.
 
 ```yaml
 name: CI
@@ -146,7 +149,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: groundcover-com/groundcover-github-action@v4
+      - uses: groundcover-com/groundcover-github-action@v5
         with:
           groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
           apiKey: ${{ secrets.GC_API_KEY }}
@@ -197,7 +200,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: groundcover-com/groundcover-github-action@v4
+      - uses: groundcover-com/groundcover-github-action@v5
         with:
           groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
           apiKey: ${{ secrets.GC_API_KEY }}
@@ -207,7 +210,7 @@ jobs:
 ### groundcover
 
 ```yaml
-- uses: groundcover-com/groundcover-github-action@v4
+- uses: groundcover-com/groundcover-github-action@v5
   with:
     groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
     apiKey: ${{ secrets.GC_API_KEY }}
@@ -242,6 +245,7 @@ Use your workspace-specific managed OTLP endpoint rather than a hardcoded shared
 | `testResultsArtifactPrefix` | No   |                               | Prefix of workflow-run artifacts holding JUnit XML reports (e.g. `test-reports-`). Matching artifacts are downloaded and every test case becomes a span under its job span. See [Per-test spans](#per-test-spans-from-report-artifacts). |
 | `maxFailureMessageLength` | No     | `65536`                       | Maximum length, in characters, of a failed test's message on its span and log record. Longer messages are cut at this length. See [Per-test spans](#per-test-spans-from-report-artifacts). |
 | `exportLogs`            | No       | `true`                        | Export GitHub Actions job logs as OpenTelemetry log records correlated with job and step spans. Set to `false` to disable.                                                                                  |
+| `attributeNames`        | No       | `both`                        | `both` sends the canonical names and also keeps the 4.x `github.*` and `test.*` names. `canonical` sends only the canonical names. See [Attribute names](#attribute-names). |
 | `extraAttributes`       | No       |                               | Extra resource attributes as comma-separated `key=value` pairs. Example: `"team=platform,region=us-east-1"`. Prefer using dedicated `env` and `workload` inputs when applicable.                            |
 | `groundcoverBaseUrl`    | No       | `https://app.groundcover.com` | Base URL used for the PR comment link to the groundcover Traces page. Use your workspace URL for self-hosted or custom domains.                                                                             |
 | `commentOnPr`           | No       | `true`                        | Upserts a single PR comment with trace details and a Traces link pre-filtered by PR number. Requires `issues: write` permission. Set to `false` to disable.                                                 |
@@ -292,7 +296,7 @@ permissions:
 **Option 2:** Use a Personal Access Token with `repo` scope:
 
 ```yaml
-- uses: groundcover-com/groundcover-github-action@v4
+- uses: groundcover-com/groundcover-github-action@v5
   with:
     groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
     apiKey: ${{ secrets.GC_API_KEY }}
@@ -316,19 +320,32 @@ workflow_run (root span)
     step: groundcover OTEL CI/CD Export
 ```
 
-Span attributes follow the [OTEL CI/CD semantic conventions](https://opentelemetry.io/docs/specs/semconv/cicd/), including `cicd.pipeline.name`, `cicd.pipeline.run.id`, `cicd.pipeline.task.name`, `cicd.pipeline.task.run.id`, and `cicd.pipeline.task.run.url.full`.
+Span attributes follow the OpenTelemetry [CI/CD](https://opentelemetry.io/docs/specs/semconv/cicd/), [VCS](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) and [test](https://opentelemetry.io/docs/specs/semconv/registry/attributes/test/) semantic conventions. Where they have no key, the action adds its own under `cicd.*`.
+
+### Attribute names
+
+- `cicd.level` marks each span: `run`, `queue`, `job`, `step`, `test_report` or `test`.
+- `cicd.conclusion` is its outcome: `success`, `failure`, `timed_out`, `cancelled` or `skipped`. Failed and timed-out spans have status ERROR and `error.type` set to that conclusion.
+- `cicd.pipeline.task.name` and `cicd.pipeline.task.run.id` always name the job, also on its steps, test reports, tests and log records. A step names itself with `cicd.pipeline.task.step.name` and `cicd.pipeline.task.step.number`.
+- The run's context (repository, workflow, run id and attempt, trigger, head branch and SHA, PR number) is on the resource, so every span inherits it.
+
+With `attributeNames: canonical`, no span, log record or resource carries a `github.*` key. The default, `both`, also sends every key 4.x sent, so a backend that still reads the old names keeps working.
 
 ## Resource Attributes
 
 By default, the action sets:
 
 - `service.name` (workflow name unless overridden via `otelServiceName`)
-- `service.namespace` (GitHub `owner/repo`)
 - `service.version` (workflow head SHA)
 - `service.instance.id` (`owner/repo/workflow_id/run_id/run_attempt`)
 - `source=github-actions`
 - `workload` (from input, defaults to workflow name)
 - `env` (only when input is provided)
+- `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`
+- `vcs.ref.head.name`, `vcs.ref.head.revision`, and `vcs.change.id` (the PR number, on PR and merge-queue runs)
+- `cicd.system.name=github_actions`, `cicd.pipeline.name`, `cicd.pipeline.run.id`, `cicd.pipeline.run.attempt`
+- `cicd.pipeline.run.trigger` (`push`, `pull_request`, `merge_queue`, `schedule`, `manual`, `upstream`, `release` or `other`) and `cicd.pipeline.run.provider_event` (the GitHub event)
+- `cicd.default_branch` and `cicd.pipeline.run.on_default_branch`: whether the run targets the default branch. PR and merge-queue runs target their base branch. Both are left out when the default branch can't be read; `on_default_branch` is also left out on a fork's PR run, which GitHub lists with no PR.
 
 For groundcover users, `source`, `workload`, and `env` make it easier to filter and group CI/CD traces consistently with the rest of your telemetry.
 
@@ -336,13 +353,15 @@ For groundcover users, `source`, `workload`, and `env` make it easier to filter 
 
 If your workflow produces JUnit XML reports, set `testResultsGlob` to one or more comma-separated glob patterns. The action parses matching files and adds these workflow root span attributes:
 
-- `test.suites`
-- `test.total`
-- `test.passed`
-- `test.failed`
-- `test.skipped`
-- `test.errors`
-- `test.duration`
+- `cicd.tests.suites`
+- `cicd.tests.total`
+- `cicd.tests.passed`
+- `cicd.tests.failed`
+- `cicd.tests.skipped`
+- `cicd.tests.errors`
+- `cicd.tests.duration`
+
+In `both` mode the same counts are also sent under their 4.x names, `test.suites` … `test.duration`.
 
 The matching XML files must exist on disk in the job running this action. In a separate `workflow_run` export workflow, download the test result artifacts first if you want them included.
 
@@ -371,7 +390,7 @@ jobs:
 Then point the export at them:
 
 ```yaml
-- uses: groundcover-com/groundcover-github-action@v4
+- uses: groundcover-com/groundcover-github-action@v5
   with:
     groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
     apiKey: ${{ secrets.GC_API_KEY }}
@@ -406,16 +425,19 @@ workflow run
       test case
 ```
 
-The wrapper is named after the report's suite, or its file name when a file holds several suites, and carries that file's counts — `test.report`, `test.suites`, `test.total`, `test.passed`, `test.failed`, `test.skipped`, `test.errors`, `test.duration` — the same rollup the workflow root carries for the whole run. It spans the job's own window.
+The wrapper is named after the report's suite, or its file name when a file holds several suites, and carries its name in `cicd.test_report.name`, its outcome in `test.suite.run.status`, and that file's counts under `cicd.tests.*` — the same rollup the workflow root carries for the whole run. It spans the job's own window.
 
 Each test case span carries these attributes:
 
-- `test.name`, `test.classname`, `test.suite` — `test.classname` falls back to the suite when the report leaves it empty, as gotestsum does for the synthetic `TestMain` case of a package that failed to build
-- `test.status` (`passed` / `failed` / `error` / `skipped`), `test.duration_ms`
-- `test.leaf` — false for Go subtest ancestors (another case in the same classname extends this name)
-- `test.collateral` — true for zero-duration failures with no output, which the framework aborted before the test ran (e.g. Go `-failfast`)
-- `test.failure.message` — the failure message and body, capped at `maxFailureMessageLength` characters (default 64 KiB). Go failures put the assertion after the test's own output, so a low cap can drop it
-- `github.job.name`, `github.job.id`, `github.run_id`, `github.run_attempt`, `github.head_sha`, `github.head_branch`
+- `test.case.name` — `<classname>.<name>`, or just `<name>` when there is no classname; `test.suite.name`
+- `cicd.test.classname` — falls back to the suite when the report leaves it empty, as gotestsum does for the synthetic `TestMain` case of a package that failed to build
+- `cicd.test.status` (`passed` / `failed` / `error` / `skipped`) and `test.case.result.status` (`pass` / `fail`; absent on skipped tests)
+- `cicd.test.leaf` — false for Go subtest ancestors (another case in the same classname extends this name)
+- `cicd.test.collateral` — true for zero-duration failures with no output, which the framework aborted before the test ran (e.g. Go `-failfast`)
+- `cicd.test.failure.message` — the failure message and body, capped at `maxFailureMessageLength` characters (default 64 KiB). Go failures put the assertion after the test's own output, so a low cap can drop it
+- the job's `cicd.pipeline.task.name` and `cicd.pipeline.task.run.id`
+
+In `both` mode, test spans also keep their 4.x keys: `test.name`, `test.classname`, `test.suite`, `test.status`, `test.duration_ms`, `test.leaf`, `test.collateral`, `test.failure.message` and `github.job.*`, `github.run_id`, `github.run_attempt`, `github.head_sha`, `github.head_branch`.
 
 Failed and errored cases are marked as error spans. JUnit reports carry durations but no per-test timestamps, so **test spans are anchored at the job start time**; durations are exact and overlaps are expected. When `testResultsGlob` is not set, the root-span summary attributes above are computed from the artifact-parsed cases instead.
 
@@ -427,10 +449,12 @@ By default, the action downloads GitHub Actions job logs and exports them as Ope
 
 The action parses GitHub's log format to extract timestamps and severity levels, then merges all lines within each step into a single log record. The record's timestamp is taken from the first line, and its severity is the highest found across all lines in that step (e.g., if any line is `##[error]`, the merged record is ERROR). Lines that fall outside any step's time window are merged and attached to the parent job span instead.
 
+Each job's check-run annotations are also sent as log records on the job span, whether or not `exportLogs` is on: the message is the body, `code.file.path` and `code.line.number` locate it, and failure, warning and notice map to ERROR, WARN and INFO.
+
 To disable log export, set `exportLogs: false`:
 
 ```yaml
-- uses: groundcover-com/groundcover-github-action@v4
+- uses: groundcover-com/groundcover-github-action@v5
   with:
     groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
     apiKey: ${{ secrets.GC_API_KEY }}

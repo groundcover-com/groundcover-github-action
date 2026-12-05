@@ -128,12 +128,15 @@ describe("traceStep", () => {
     expect(span?.attributes["github.job.step.completed_at"]).toBe("2026-01-29T17:16:50Z");
   });
 
-  it("sets cicd.pipeline.task.* semconv attributes on step spans", () => {
-    traceStep(buildStep({ name: "Run tests", number: 3, conclusion: "success" }), undefined, 10);
+  it("gives a step span its job's cicd.pipeline.task.* identity and its own result", () => {
+    const jobId = 10;
+    const jobName = "Build";
+
+    traceStep(buildStep({ name: "Run tests", number: 3, conclusion: "success" }), undefined, jobId, jobName);
 
     const span = exporter.getFinishedSpans()[0];
-    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_NAME]).toBe("Run tests");
-    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_ID]).toBe("10:3");
+    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_NAME]).toBe(jobName);
+    expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_ID]).toBe(String(jobId));
     expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_RUN_RESULT]).toBe(CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS);
   });
 

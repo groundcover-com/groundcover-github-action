@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { RequestError } from "@octokit/request-error";
-import { aTestName } from "./__fixtures__/builders";
+import { aNumber, aPullRequest, aRepository, aSha, aTestName, aWorkflowRun, unique } from "./__fixtures__/builders";
 
 const core = {
   getInput: jest.fn<(name: string) => string>(),
@@ -11,7 +11,11 @@ const core = {
 };
 
 const github = {
-  context: { runId: 123, repo: { owner: "o", repo: "r" } },
+  context: {
+    runId: 123,
+    repo: { owner: "o", repo: "r" },
+    payload: {} as { repository?: { default_branch?: string } },
+  },
   getOctokit: jest.fn(() => ({ mocked: true })),
 };
 
@@ -20,6 +24,7 @@ const listJobsForWorkflowRun = jest.fn<() => Promise<unknown>>();
 const getJobsAnnotations = jest.fn<() => Promise<unknown>>();
 const getJobsLogs = jest.fn<() => Promise<unknown>>();
 const getPRsLabels = jest.fn<() => Promise<unknown>>();
+const getDefaultBranch = jest.fn<() => Promise<string>>();
 const listWorkflowRunArtifacts = jest.fn<() => Promise<unknown>>().mockResolvedValue([]);
 const downloadArtifactZip = jest.fn<() => Promise<unknown>>();
 const collectTestCasesFromArtifacts = jest.fn<() => Promise<Record<number, unknown[]>>>().mockResolvedValue({});
@@ -47,6 +52,7 @@ jest.unstable_mockModule("./github.js", () => ({
   getJobsAnnotations,
   getJobsLogs,
   getPRsLabels,
+  getDefaultBranch,
   listWorkflowRunArtifacts,
   downloadArtifactZip,
   upsertPrTraceComment,
@@ -72,6 +78,20 @@ jest.unstable_mockModule("./test-artifacts.js", () => ({ collectTestCasesFromArt
 jest.unstable_mockModule("../package.json", () => ({ version: "0.0.0-test" }));
 
 const { run, resolveOtlpHeaders, buildTracesUrl, buildPrTracesUrl } = await import("./runner.js");
+
+/** groundcover's traces page reads `filters` as a JSON list, URL-encoded once more inside the query string. */
+function changeFilter(prNumber: number): string {
+  return encodeURIComponent(JSON.stringify([`vcs.change.id:${prNumber}`]));
+}
+
+function linkInComment(prNumber: number): URL {
+  const call = upsertPrTraceComment.mock.calls
+    .map((args) => (args as unknown[])[2] as { prNumber: number; body: string })
+    .findLast((comment) => comment.prNumber === prNumber);
+  const href = call ? /href="([^"]+)"/.exec(call.body)?.[1] : undefined;
+  if (!href) throw new Error(`no trace link in the comment on PR ${prNumber}`);
+  return new URL(href);
+}
 
 describe("run branch coverage", () => {
   beforeEach(() => {
@@ -105,6 +125,7 @@ describe("run branch coverage", () => {
   });
 
   it("exports job logs when exportLogs is enabled", async () => {
+    const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "apiKey") return "gc-secret";
@@ -117,7 +138,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository,
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -140,12 +161,13 @@ describe("run branch coverage", () => {
         10: "job logs",
       },
       {},
+      "both",
     );
     expect(createLoggerProvider).toHaveBeenCalledWith(
       "https://localhost",
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
-        "github.repository": "o/r",
+        "github.repository": repository.full_name,
         source: "github-actions",
       }),
     );
@@ -166,7 +188,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -195,7 +217,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -223,7 +245,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -244,6 +266,7 @@ describe("run branch coverage", () => {
       undefined,
       {},
       {},
+      "both",
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -261,7 +284,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -284,6 +307,7 @@ describe("run branch coverage", () => {
   });
 
   it("uses environment and workflow fallbacks for tracer attributes", async () => {
+    const repository = aRepository();
     process.env["OTEL_SERVICE_NAME"] = "svc-from-env";
     process.env["GITHUB_TOKEN"] = "token-from-env";
 
@@ -295,16 +319,17 @@ describe("run branch coverage", () => {
       if (name === "traceparent") return "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01";
       return "";
     });
-    getWorkflowRun.mockResolvedValue({
+    const workflowRun = {
       id: 11,
       workflow_id: 22,
       run_attempt: undefined,
       name: null,
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository,
       pull_requests: null,
       updated_at: "2024-01-01T00:00:00Z",
-    });
+    };
+    getWorkflowRun.mockResolvedValue(workflowRun);
     listJobsForWorkflowRun.mockResolvedValue([]);
     getJobsAnnotations.mockResolvedValue({});
     getPRsLabels.mockResolvedValue({});
@@ -321,8 +346,9 @@ describe("run branch coverage", () => {
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
         "service.name": "svc-from-env",
-        "service.instance.id": "o/r/22/11/1",
-        "github.repository": "o/r",
+        // A run with no attempt counts as its first.
+        "service.instance.id": `${repository.full_name}/${workflowRun.workflow_id}/${workflowRun.id}/1`,
+        "github.repository": repository.full_name,
         "service.version": "abc",
         source: "github-actions",
         workload: "22",
@@ -348,7 +374,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -368,6 +394,7 @@ describe("run branch coverage", () => {
   });
 
   it("prefers explicit inputs for service name, workload, headers, and run id", async () => {
+    const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "otlpHeaders") return "auth=token";
@@ -378,16 +405,17 @@ describe("run branch coverage", () => {
       if (name === "runId") return "789";
       return "";
     });
-    getWorkflowRun.mockResolvedValue({
+    const workflowRun = {
       id: 1,
       workflow_id: 2,
       run_attempt: 3,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository,
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
-    });
+    };
+    getWorkflowRun.mockResolvedValue(workflowRun);
     listJobsForWorkflowRun.mockResolvedValue([]);
     getJobsAnnotations.mockResolvedValue({});
     getPRsLabels.mockResolvedValue({});
@@ -402,7 +430,7 @@ describe("run branch coverage", () => {
       expect.objectContaining({
         "service.name": "svc-input",
         workload: "payments",
-        "service.instance.id": "o/r/2/1/3",
+        "service.instance.id": `${repository.full_name}/${workflowRun.workflow_id}/${workflowRun.id}/${workflowRun.run_attempt}`,
       }),
     );
     expect(core.setSecret).toHaveBeenCalledWith("gc-secret");
@@ -432,7 +460,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "Workflow Name",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -461,21 +489,23 @@ describe("run branch coverage", () => {
   });
 
   it("falls back to workflow id when neither input, env, nor workflow name exist", async () => {
+    const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "apiKey") return "gc-secret";
       return "";
     });
-    getWorkflowRun.mockResolvedValue({
+    const workflowRun = {
       id: 4,
       workflow_id: 99,
       run_attempt: 2,
       name: null,
       head_sha: "def",
-      repository: { full_name: "o/r" },
+      repository,
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
-    });
+    };
+    getWorkflowRun.mockResolvedValue(workflowRun);
     listJobsForWorkflowRun.mockResolvedValue([]);
     getJobsAnnotations.mockResolvedValue({});
     getPRsLabels.mockResolvedValue({});
@@ -486,9 +516,9 @@ describe("run branch coverage", () => {
       "https://localhost",
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
-        "service.name": "99",
-        workload: "99",
-        "service.instance.id": "o/r/99/4/2",
+        "service.name": String(workflowRun.workflow_id),
+        workload: String(workflowRun.workflow_id),
+        "service.instance.id": `${repository.full_name}/${workflowRun.workflow_id}/${workflowRun.id}/${workflowRun.run_attempt}`,
       }),
     );
     expect(core.setFailed).not.toHaveBeenCalled();
@@ -506,7 +536,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -538,7 +568,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -570,7 +600,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -597,7 +627,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       html_url: "https://github.com/o/r/actions/runs/42",
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
@@ -618,6 +648,8 @@ describe("run branch coverage", () => {
   });
 
   it("upserts a PR comment with trace details when workflow run is linked to PRs", async () => {
+    const firstPr = aNumber();
+    const secondPr = aNumber();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "otlpHeaders") return "auth=token";
@@ -630,9 +662,9 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       html_url: "https://github.com/o/r/actions/runs/42",
-      pull_requests: [{ number: 7 }, { number: 8 }],
+      pull_requests: [{ number: firstPr }, { number: secondPr }],
       updated_at: "2024-01-01T00:00:00Z",
     });
     listJobsForWorkflowRun.mockResolvedValue([]);
@@ -649,7 +681,7 @@ describe("run branch coverage", () => {
       github.context,
       { mocked: true },
       {
-        prNumber: 7,
+        prNumber: firstPr,
         body: expect.not.stringContaining("Trace ID"),
       },
     );
@@ -658,7 +690,7 @@ describe("run branch coverage", () => {
       github.context,
       { mocked: true },
       {
-        prNumber: 8,
+        prNumber: secondPr,
         body: expect.not.stringContaining("Trace ID"),
       },
     );
@@ -669,7 +701,7 @@ describe("run branch coverage", () => {
       github.context,
       { mocked: true },
       {
-        prNumber: 7,
+        prNumber: firstPr,
         body: expect.stringContaining("Trace ID: `trace-id`"),
       },
     );
@@ -678,15 +710,15 @@ describe("run branch coverage", () => {
       github.context,
       { mocked: true },
       {
-        prNumber: 8,
-        body: expect.stringContaining(
-          "duration=Last+6+hours&filters=%255B%2522github.pull_requests.1.number%253A8%2522%255D",
-        ),
+        prNumber: secondPr,
+        body: expect.stringContaining("Trace ID: `trace-id`"),
       },
     );
+    expect(linkInComment(firstPr).searchParams.get("filters")).toBe(changeFilter(firstPr));
   });
 
   it("uses custom groundcover base URL for the trace link in PR comment", async () => {
+    const prNumber = aNumber();
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "otlpHeaders") return "auth=token";
@@ -700,8 +732,8 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
-      pull_requests: [{ number: 10 }],
+      repository: aRepository(),
+      pull_requests: [{ number: prNumber }],
       updated_at: "2024-01-01T00:00:00Z",
     });
     listJobsForWorkflowRun.mockResolvedValue([]);
@@ -714,12 +746,11 @@ describe("run branch coverage", () => {
       github.context,
       { mocked: true },
       {
-        prNumber: 10,
-        body: expect.stringContaining(
-          "https://gc.example.com/custom/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.0.number%253A10%2522%255D",
-        ),
+        prNumber,
+        body: expect.stringContaining("https://gc.example.com/custom/traces?"),
       },
     );
+    expect(linkInComment(prNumber).searchParams.get("filters")).toBe(changeFilter(prNumber));
   });
 
   it("adds optional backend and tenant params to PR comment trace link", async () => {
@@ -737,7 +768,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 11 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -771,7 +802,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -800,7 +831,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }, { number: 8 }],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -829,7 +860,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -854,7 +885,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
     });
     listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
@@ -877,7 +908,7 @@ describe("run branch coverage", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [{ number: 7 }],
     });
     listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
@@ -908,25 +939,27 @@ describe("buildTracesUrl", () => {
 });
 
 describe("buildPrTracesUrl", () => {
-  it("adds PR filter query to traces URL", () => {
-    expect(buildPrTracesUrl("https://app.groundcover.com", 0, 123, { duration: "Last 6 hours" })).toBe(
-      "https://app.groundcover.com/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.0.number%253A123%2522%255D",
-    );
-    expect(buildPrTracesUrl("https://gc.example.com/custom/", 2, 7, { duration: "Last 6 hours" })).toBe(
-      "https://gc.example.com/custom/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.2.number%253A7%2522%255D",
-    );
+  it("filters the traces URL on the change id", () => {
+    const prNumber = aNumber();
+    const duration = "Last 6 hours";
+
+    const url = new URL(buildPrTracesUrl("https://gc.example.com/custom/", prNumber, { duration }));
+
+    expect(`${url.origin}${url.pathname}`).toBe("https://gc.example.com/custom/traces");
+    expect(url.searchParams.get("duration")).toBe(duration);
+    expect(url.searchParams.get("filters")).toBe(changeFilter(prNumber));
   });
 
   it("adds optional backend and tenant parameters", () => {
-    expect(
-      buildPrTracesUrl("https://app.groundcover.com", 0, 20700, {
-        duration: "Last 6 hours",
-        backendId: "groundcover",
-        tenantUUID: "a038dbeb-8971-33fa-aede-b11ad2731d36",
-      }),
-    ).toBe(
-      "https://app.groundcover.com/traces?duration=Last+6+hours&filters=%255B%2522github.pull_requests.0.number%253A20700%2522%255D&backendId=groundcover&tenantUUID=a038dbeb-8971-33fa-aede-b11ad2731d36",
+    const backendId = `backend-${unique()}`;
+    const tenantUUID = crypto.randomUUID();
+
+    const url = new URL(
+      buildPrTracesUrl("https://app.groundcover.com", aNumber(), { duration: "Last 6 hours", backendId, tenantUUID }),
     );
+
+    expect(url.searchParams.get("backendId")).toBe(backendId);
+    expect(url.searchParams.get("tenantUUID")).toBe(tenantUUID);
   });
 });
 
@@ -955,7 +988,7 @@ describe("run with testResultsArtifactPrefix", () => {
       run_attempt: 1,
       name: "CI",
       head_sha: "abc",
-      repository: { full_name: "o/r" },
+      repository: aRepository(),
       pull_requests: [],
       updated_at: "2024-01-01T00:00:00Z",
     });
@@ -995,6 +1028,7 @@ describe("run with testResultsArtifactPrefix", () => {
       expect.objectContaining({ total: 2 }),
       {},
       reports,
+      "both",
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1059,6 +1093,7 @@ describe("run with testResultsArtifactPrefix", () => {
       globSummary,
       {},
       reports,
+      "both",
     );
   });
 
@@ -1101,5 +1136,235 @@ describe("run with testResultsArtifactPrefix", () => {
     await run();
 
     expect(createLoggerProvider).not.toHaveBeenCalled();
+  });
+});
+
+describe("run context on the resource", () => {
+  beforeEach(() => {
+    core.getInput.mockReset();
+    core.setFailed.mockReset();
+    getWorkflowRun.mockReset();
+    listJobsForWorkflowRun.mockReset();
+    listJobsForWorkflowRun.mockResolvedValue([]);
+    getJobsAnnotations.mockResolvedValue({});
+    getJobsLogs.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+    getDefaultBranch.mockReset();
+    createTracerProvider.mockClear();
+    traceWorkflowRun.mockClear();
+    github.context.payload = {};
+  });
+
+  const defaultBranch = "main";
+  const otherBranch = `branch-${unique()}`;
+
+  function mockInputs(inputs: Record<string, string> = {}): void {
+    const all: Record<string, string> = { groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", ...inputs };
+    core.getInput.mockImplementation((name: string) => all[name] ?? "");
+  }
+
+  function resource(): Record<string, unknown> {
+    const call = createTracerProvider.mock.calls[0] as unknown as [string, string, Record<string, unknown>];
+    return call[2];
+  }
+
+  it("describes the repository and the run on the resource every span inherits", async () => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    const pr = aPullRequest();
+    const workflowRun = aWorkflowRun({ event: "pull_request", pull_requests: [pr] });
+    getWorkflowRun.mockResolvedValue(workflowRun);
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(resource()).toMatchObject({
+      "vcs.provider.name": "github",
+      "vcs.owner.name": workflowRun.repository.owner.login,
+      "vcs.repository.name": workflowRun.repository.name,
+      "vcs.repository.url.full": workflowRun.repository.html_url,
+      "cicd.system.name": "github_actions",
+      "cicd.default_branch": defaultBranch,
+      "cicd.pipeline.name": workflowRun.name,
+      "cicd.pipeline.run.id": String(workflowRun.id),
+      "cicd.pipeline.run.attempt": workflowRun.run_attempt,
+      "cicd.pipeline.run.trigger": "pull_request",
+      "cicd.pipeline.run.provider_event": "pull_request",
+      "vcs.ref.head.name": workflowRun.head_branch,
+      "vcs.ref.head.revision": workflowRun.head_sha,
+      "vcs.change.id": String(pr.number),
+    });
+    expect(Object.keys(resource()).filter((key) => key.startsWith("github."))).toEqual([]);
+  });
+
+  it("keeps github.repository on the resource in both mode, the default", async () => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    const workflowRun = aWorkflowRun();
+    getWorkflowRun.mockResolvedValue(workflowRun);
+    mockInputs();
+
+    await run();
+
+    expect(resource()).toMatchObject({
+      "github.repository": workflowRun.repository.full_name,
+      "vcs.provider.name": "github",
+    });
+  });
+
+  it.each([
+    { event: "push", trigger: "push" },
+    { event: "pull_request", trigger: "pull_request" },
+    { event: "pull_request_target", trigger: "pull_request" },
+    { event: "merge_group", trigger: "merge_queue" },
+    { event: "schedule", trigger: "schedule" },
+    { event: "workflow_dispatch", trigger: "manual" },
+    { event: "workflow_run", trigger: "upstream" },
+    { event: "repository_dispatch", trigger: "upstream" },
+    { event: "release", trigger: "release" },
+    { event: "issue_comment", trigger: "other" },
+  ])("maps the $event event to the $trigger trigger and keeps the event beside it", async ({ event, trigger }) => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun({ event }));
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(resource()).toMatchObject({
+      "cicd.pipeline.run.trigger": trigger,
+      "cicd.pipeline.run.provider_event": event,
+    });
+  });
+
+  it("takes a merge-queue run's change id from its queue branch", async () => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    const prNumber = aNumber();
+    const workflowRun = aWorkflowRun({
+      event: "merge_group",
+      pull_requests: [],
+      head_branch: `gh-readonly-queue/${defaultBranch}/pr-${prNumber}-${aSha()}`,
+    });
+    getWorkflowRun.mockResolvedValue(workflowRun);
+    mockInputs();
+
+    await run();
+
+    expect(resource()["vcs.change.id"]).toBe(String(prNumber));
+  });
+
+  it.each([
+    {
+      target: "a push to the default branch",
+      event: "push",
+      headBranch: defaultBranch,
+      pullRequests: [],
+      expected: true,
+    },
+    { target: "a push to another branch", event: "push", headBranch: otherBranch, pullRequests: [], expected: false },
+    {
+      target: "a pull request into the default branch",
+      event: "pull_request",
+      headBranch: otherBranch,
+      pullRequests: [aPullRequest({ baseRef: defaultBranch })],
+      expected: true,
+    },
+    {
+      target: "a pull request into another branch",
+      event: "pull_request",
+      headBranch: defaultBranch,
+      pullRequests: [aPullRequest({ baseRef: otherBranch })],
+      expected: false,
+    },
+    {
+      target: "a merge queue onto the default branch",
+      event: "merge_group",
+      headBranch: `gh-readonly-queue/${defaultBranch}/pr-${aNumber()}-${aSha()}`,
+      pullRequests: [],
+      expected: true,
+    },
+    {
+      target: "a merge queue onto another branch",
+      event: "merge_group",
+      headBranch: `gh-readonly-queue/${otherBranch}/pr-${aNumber()}-${aSha()}`,
+      pullRequests: [],
+      expected: false,
+    },
+  ])("marks whether $target runs on the default branch", async ({ event, headBranch, pullRequests, expected }) => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun({ event, head_branch: headBranch, pull_requests: pullRequests }));
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(resource()["cicd.pipeline.run.on_default_branch"]).toBe(expected);
+  });
+
+  it("can't tell whether a fork's pull request targets the default branch, so leaves it out", async () => {
+    // GitHub lists no pull requests on a run from a fork, so its base branch is unknown.
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    getWorkflowRun.mockResolvedValue(
+      aWorkflowRun({ event: "pull_request", head_branch: defaultBranch, pull_requests: [] }),
+    );
+    mockInputs({ attributeNames: "canonical" });
+
+    await run();
+
+    expect(resource()).not.toHaveProperty(["cicd.pipeline.run.on_default_branch"]);
+  });
+
+  it("looks up the default branch when the event payload doesn't carry it", async () => {
+    const lookedUp = `default-${unique()}`;
+    getDefaultBranch.mockResolvedValue(lookedUp);
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs();
+
+    await run();
+
+    expect(resource()["cicd.default_branch"]).toBe(lookedUp);
+  });
+
+  it("exports without a default branch when the repository can't be read", async () => {
+    getDefaultBranch.mockRejectedValue(
+      new RequestError("Not Found", 404, {
+        response: { headers: {}, status: 404, url: "", data: {} },
+        request: { method: "GET", url: "/repos/o/r", headers: {} },
+      }),
+    );
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs();
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(resource()).not.toHaveProperty(["cicd.default_branch"]);
+    expect(resource()).not.toHaveProperty(["cicd.pipeline.run.on_default_branch"]);
+  });
+
+  it.each(["both", "canonical"])("traces the run with attributeNames %s", async (attributeNames) => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs({ attributeNames });
+
+    await run();
+
+    expect(traceWorkflowRun.mock.calls[0]).toEqual(expect.arrayContaining([attributeNames]));
+  });
+
+  it("traces the run with both name sets when attributeNames is not set", async () => {
+    github.context.payload = { repository: { default_branch: defaultBranch } };
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs();
+
+    await run();
+
+    expect((traceWorkflowRun.mock.calls[0] as unknown[]).at(-1)).toBe("both");
+  });
+
+  it("fails the run on an unknown attributeNames value", async () => {
+    getWorkflowRun.mockResolvedValue(aWorkflowRun());
+    mockInputs({ attributeNames: "legacy" });
+
+    await run();
+
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining("attributeNames"));
   });
 });

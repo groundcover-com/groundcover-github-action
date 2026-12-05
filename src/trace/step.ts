@@ -1,11 +1,11 @@
 import * as core from "@actions/core";
 import type { components } from "@octokit/openapi-types";
-import { type Attributes, context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import { type Attributes, context, SpanKind, trace } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
 import { type ParsedLogLine, mergeLogLines } from "./job";
+import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
+import { type AttributeNames, legacy, taskIdentity } from "./run-context";
 import {
-  ATTR_CICD_PIPELINE_TASK_NAME,
-  ATTR_CICD_PIPELINE_TASK_RUN_ID,
   ATTR_CICD_PIPELINE_TASK_RUN_RESULT,
   CICD_PIPELINE_TASK_RUN_RESULT_VALUE_CANCELLATION,
   CICD_PIPELINE_TASK_RUN_RESULT_VALUE_FAILURE,
@@ -13,12 +13,17 @@ import {
   CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS,
   CICD_PIPELINE_TASK_RUN_RESULT_VALUE_TIMEOUT,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { ATTR_ERROR_TYPE } from "@opentelemetry/semantic-conventions";
 
 type Step = NonNullable<components["schemas"]["job"]["steps"]>[number];
 type CompletedStep = Step & { started_at: string; completed_at: string };
 
-function traceStep(step: Step, logLines?: ParsedLogLine[], jobId?: number, jobName?: string): void {
+function traceStep(
+  step: Step,
+  logLines?: ParsedLogLine[],
+  jobId?: number,
+  jobName?: string,
+  attributeNames: AttributeNames = "both",
+): void {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
   if (!(step.completed_at && step.started_at)) {
@@ -34,15 +39,21 @@ function traceStep(step: Step, logLines?: ParsedLogLine[], jobId?: number, jobNa
   const completedStep: CompletedStep = { ...step, started_at: step.started_at, completed_at: step.completed_at };
   const startTime = new Date(completedStep.started_at);
   const completedTime = new Date(completedStep.completed_at);
-  const attributes = stepToAttributes(completedStep, jobId);
+  const conclusion = toConclusion(step.conclusion);
+  const job = jobId != null && jobName != null ? taskIdentity(jobId, jobName) : {};
+  const identity = {
+    ...job,
+    "cicd.pipeline.task.step.name": step.name,
+    "cicd.pipeline.task.step.number": step.number,
+  };
+  const attributes = {
+    ...conclusionToAttributes("step", conclusion),
+    ...identity,
+    ...legacy(attributeNames, legacyStepAttributes(completedStep)),
+  };
 
   tracer.startActiveSpan(step.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
-    const taskResult = toStepResult(step.conclusion);
-    const isFailure = taskResult === CICD_PIPELINE_TASK_RUN_RESULT_VALUE_FAILURE;
-    if (isFailure) {
-      span.setStatus({ code: SpanStatusCode.ERROR });
-      span.setAttribute(ATTR_ERROR_TYPE, step.conclusion ?? "unknown");
-    }
+    markError(span, conclusion);
 
     if (logLines && logLines.length > 0) {
       const logger = logs.getLogger("otel-cicd-export-action");
@@ -56,13 +67,14 @@ function traceStep(step: Step, logLines?: ParsedLogLine[], jobId?: number, jobNa
         severityText: merged.severityText,
         context: activeContext,
         attributes: {
-          [ATTR_CICD_PIPELINE_TASK_NAME]: step.name,
-          [ATTR_CICD_PIPELINE_TASK_RUN_ID]: jobId != null ? `${jobId}:${step.number}` : String(step.number),
-          [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
-          "github.job.id": jobId,
-          "github.job.name": jobName,
-          "github.job.step.name": step.name,
-          "github.job.step.number": step.number,
+          ...identity,
+          ...legacy(attributeNames, {
+            [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
+            "github.job.id": jobId,
+            "github.job.name": jobName,
+            "github.job.step.name": step.name,
+            "github.job.step.number": step.number,
+          }),
         },
       });
     }
@@ -72,10 +84,9 @@ function traceStep(step: Step, logLines?: ParsedLogLine[], jobId?: number, jobNa
   });
 }
 
-function stepToAttributes(step: CompletedStep, jobId?: number): Attributes {
+/** Everything 4.2.0 sent on the step span; 4.2.0's step name and id now hold the job's. */
+function legacyStepAttributes(step: CompletedStep): Attributes {
   return {
-    [ATTR_CICD_PIPELINE_TASK_NAME]: step.name,
-    [ATTR_CICD_PIPELINE_TASK_RUN_ID]: jobId != null ? `${jobId}:${step.number}` : String(step.number),
     [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
     "github.job.step.status": step.status,
     "github.job.step.conclusion": step.conclusion ?? undefined,

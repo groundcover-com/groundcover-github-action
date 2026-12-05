@@ -50,6 +50,8 @@ describe("run", () => {
     core.setSecret.mockReset();
     core.info.mockReset();
     github.getOctokit.mockReturnValue(octokit);
+    // CI runners set GITHUB_EVENT_PATH; pin the payload so the recorded requests don't depend on it.
+    github.context.payload = { repository: { name: "biome", owner: { login: "biomejs" }, default_branch: "main" } };
   });
 
   afterEach(() => {

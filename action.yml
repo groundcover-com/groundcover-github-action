@@ -76,6 +76,13 @@ inputs:
       correlated with the matching job and step spans. Set to false to disable.
     required: false
     default: "true"
+  attributeNames:
+    description: >
+      Which attribute names to send. "both" sends the OpenTelemetry CI/CD, VCS and
+      test names and also keeps the 4.x github.* and test.* names, for backends that
+      still read them. "canonical" sends only the OpenTelemetry names and no github.* keys.
+    required: false
+    default: "both"
   groundcoverBaseUrl:
     description: >
       Base URL for your groundcover web app, used in PR comments that link to traces.

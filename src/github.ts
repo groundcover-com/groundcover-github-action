@@ -55,6 +55,11 @@ async function listAnnotations(
   });
 }
 
+async function getDefaultBranch(context: Context, octokit: Octokit): Promise<string> {
+  const res = await octokit.rest.repos.get({ ...context.repo });
+  return res.data.default_branch;
+}
+
 async function getPRsLabels(
   context: Context,
   octokit: Octokit,
@@ -178,6 +183,7 @@ async function upsertPrTraceComment(
 }
 
 export {
+  getDefaultBranch,
   getWorkflowRun,
   listJobsForWorkflowRun,
   getJobsAnnotations,
