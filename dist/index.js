@@ -48747,18 +48747,26 @@ function unzipSync(data, opts) {
     return files;
 }
 
-async function getWorkflowRun(context, octokit, runId) {
-    const res = await octokit.rest.actions.getWorkflowRun({
-        ...context.repo,
-        run_id: runId,
-    });
+/** Without an attempt, GitHub answers with the run's latest attempt. */
+async function getWorkflowRun(context, octokit, runId, attempt) {
+    const res = attempt === undefined
+        ? await octokit.rest.actions.getWorkflowRun({ ...context.repo, run_id: runId })
+        : await octokit.rest.actions.getWorkflowRunAttempt({ ...context.repo, run_id: runId, attempt_number: attempt });
     return res.data;
 }
-async function listJobsForWorkflowRun(context, octokit, runId) {
-    return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+async function listJobsForWorkflowRun(context, octokit, runId, attempt) {
+    if (attempt === undefined) {
+        return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+            ...context.repo,
+            run_id: runId,
+            filter: "latest",
+            per_page: 100,
+        });
+    }
+    return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRunAttempt, {
         ...context.repo,
         run_id: runId,
-        filter: "latest",
+        attempt_number: attempt,
         per_page: 100,
     });
 }
@@ -95187,15 +95195,23 @@ function resolveOtlpHeaders(otlpHeaders, apiKey) {
     }
     throw new Error("Either otlpHeaders or apiKey is required");
 }
-async function fetchWorkflowRun(token, runId) {
-    const octokit = getOctokit(token);
-    info(`Get workflow run for ${runId}`);
-    return getWorkflowRun(context$1, octokit, runId);
+/** The run endpoint answers with the latest attempt, so a re-run started before this fetch would replace ours. */
+function attemptToExport(runId) {
+    const triggering = context$1.payload["workflow_run"];
+    if (triggering?.id === runId) {
+        return triggering.run_attempt;
+    }
+    return runId === context$1.runId && Number.isInteger(context$1.runAttempt) ? context$1.runAttempt : undefined;
 }
-async function fetchGithubDetails(token, runId, workflowRun, exportLogs) {
+async function fetchWorkflowRun(token, runId, attempt) {
+    const octokit = getOctokit(token);
+    info(`Get workflow run for ${runId}${attempt === undefined ? "" : `, attempt ${attempt}`}`);
+    return getWorkflowRun(context$1, octokit, runId, attempt);
+}
+async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs) {
     const octokit = getOctokit(token);
     info("Get jobs");
-    const jobs = await listJobsForWorkflowRun(context$1, octokit, runId);
+    const jobs = await listJobsForWorkflowRun(context$1, octokit, runId, attempt);
     info("Get job annotations");
     const jobsId = jobs.map((job) => job.id);
     let jobAnnotations = {};
@@ -95346,13 +95362,14 @@ async function run() {
             ...(groundcoverTenantUUID ? { tenantUUID: groundcoverTenantUUID } : {}),
         };
         info("Use Github API to fetch workflow run");
-        const workflowRun = await fetchWorkflowRun(ghToken, runId);
+        const attempt = attemptToExport(runId);
+        const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
         if (commentOnPr) {
             info("Post early PR comment with groundcover link");
             await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
         }
         info("Use Github API to fetch workflow details");
-        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, workflowRun, exportLogs);
+        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs);
         let testReportsByJobId = {};
         if (testResultsArtifactPrefix) {
             info(`Collect test results from run artifacts prefixed "${testResultsArtifactPrefix}"`);

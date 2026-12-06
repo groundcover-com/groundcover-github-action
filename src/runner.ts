@@ -51,22 +51,36 @@ function resolveOtlpHeaders(otlpHeaders: string, apiKey: string): string {
   throw new Error("Either otlpHeaders or apiKey is required");
 }
 
-async function fetchWorkflowRun(token: string, runId: number): Promise<GithubData["workflowRun"]> {
+/** The run endpoint answers with the latest attempt, so a re-run started before this fetch would replace ours. */
+function attemptToExport(runId: number): number | undefined {
+  const triggering = context.payload["workflow_run"] as { id?: number; run_attempt?: number } | undefined;
+  if (triggering?.id === runId) {
+    return triggering.run_attempt;
+  }
+  return runId === context.runId && Number.isInteger(context.runAttempt) ? context.runAttempt : undefined;
+}
+
+async function fetchWorkflowRun(
+  token: string,
+  runId: number,
+  attempt: number | undefined,
+): Promise<GithubData["workflowRun"]> {
   const octokit = getOctokit(token);
-  core.info(`Get workflow run for ${runId}`);
-  return getWorkflowRun(context, octokit, runId);
+  core.info(`Get workflow run for ${runId}${attempt === undefined ? "" : `, attempt ${attempt}`}`);
+  return getWorkflowRun(context, octokit, runId, attempt);
 }
 
 async function fetchGithubDetails(
   token: string,
   runId: number,
+  attempt: number | undefined,
   workflowRun: GithubData["workflowRun"],
   exportLogs: boolean,
 ): Promise<Omit<GithubData, "workflowRun">> {
   const octokit = getOctokit(token);
 
   core.info("Get jobs");
-  const jobs = await listJobsForWorkflowRun(context, octokit, runId);
+  const jobs = await listJobsForWorkflowRun(context, octokit, runId, attempt);
 
   core.info("Get job annotations");
   const jobsId = jobs.map((job) => job.id);
@@ -235,7 +249,8 @@ async function run(): Promise<void> {
     };
 
     core.info("Use Github API to fetch workflow run");
-    const workflowRun = await fetchWorkflowRun(ghToken, runId);
+    const attempt = attemptToExport(runId);
+    const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
 
     if (commentOnPr) {
       core.info("Post early PR comment with groundcover link");
@@ -246,6 +261,7 @@ async function run(): Promise<void> {
     const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(
       ghToken,
       runId,
+      attempt,
       workflowRun,
       exportLogs,
     );

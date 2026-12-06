@@ -16,6 +16,8 @@ type Context = typeof ghContext;
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function createMocks() {
   const getWorkflowRunFn = jest.fn<() => Promise<unknown>>();
+  const getWorkflowRunAttemptFn = jest.fn<() => Promise<unknown>>();
+  const listJobsForWorkflowRunAttemptFn = jest.fn<() => Promise<unknown>>();
   const listJobsForWorkflowRunFn = jest.fn<() => Promise<unknown>>();
   const downloadJobLogsForWorkflowRunFn = jest.fn<() => Promise<unknown>>();
   const listAnnotationsFn = jest.fn<() => Promise<unknown>>();
@@ -33,7 +35,9 @@ function createMocks() {
     rest: {
       actions: {
         getWorkflowRun: getWorkflowRunFn,
+        getWorkflowRunAttempt: getWorkflowRunAttemptFn,
         listJobsForWorkflowRun: listJobsForWorkflowRunFn,
+        listJobsForWorkflowRunAttempt: listJobsForWorkflowRunAttemptFn,
         downloadJobLogsForWorkflowRun: downloadJobLogsForWorkflowRunFn,
       },
       checks: {
@@ -53,6 +57,8 @@ function createMocks() {
     mockContext,
     mockOctokit,
     getWorkflowRunFn,
+    getWorkflowRunAttemptFn,
+    listJobsForWorkflowRunAttemptFn,
     paginate,
     listJobsForWorkflowRunFn,
     downloadJobLogsForWorkflowRunFn,
@@ -154,6 +160,35 @@ describe("github", () => {
         repo: "test-repo",
         run_id: 123,
       });
+    });
+  });
+
+  describe("a given attempt", () => {
+    const attempts = [
+      { id: 123, run_attempt: 1 },
+      { id: 123, run_attempt: 2 },
+    ];
+    const jobsOf = (attempt: number): { id: number; run_attempt: number }[] => [{ id: attempt, run_attempt: attempt }];
+
+    it("fetches that attempt of the run, not its latest", async () => {
+      const { mockContext, mockOctokit, getWorkflowRunFn, getWorkflowRunAttemptFn } = createMocks();
+      getWorkflowRunFn.mockResolvedValue({ data: attempts[1] });
+      getWorkflowRunAttemptFn.mockImplementation(((params: { attempt_number: number }) =>
+        Promise.resolve({ data: attempts[params.attempt_number - 1] })) as never);
+
+      expect(await getWorkflowRun(mockContext, mockOctokit, 123, 1)).toEqual(attempts[0]);
+    });
+
+    it("lists that attempt's jobs, not the latest attempt's", async () => {
+      const { mockContext, mockOctokit, paginate, listJobsForWorkflowRunAttemptFn } = createMocks();
+      paginate.mockImplementation(((endpoint: unknown, params: { attempt_number?: number }) =>
+        Promise.resolve(
+          endpoint === listJobsForWorkflowRunAttemptFn && params.attempt_number
+            ? jobsOf(params.attempt_number)
+            : jobsOf(2),
+        )) as never);
+
+      expect(await listJobsForWorkflowRun(mockContext, mockOctokit, 123, 1)).toEqual(jobsOf(1));
     });
   });
 
