@@ -144,6 +144,29 @@ describe("collectTestCasesFromArtifacts", () => {
     expect(octokit.rest.actions.downloadArtifact).toHaveBeenCalledTimes(1);
   });
 
+  it("takes a job's report only from the artifact uploaded while that job ran, not another attempt's", async () => {
+    const startedAt = new Date();
+    const at = (minutes: number): string => new Date(startedAt.getTime() + minutes * 60_000).toISOString();
+    const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+    const ownTest = aTestName();
+    const laterAttemptTest = aTestName();
+    const junitWith = (test: string): Uint8Array =>
+      zipSync({
+        "junit.xml": strToU8(`<testsuite><testcase classname="${aPackageName()}" name="${test}"/></testsuite>`),
+      });
+    const artifacts = [
+      { id: 1, name: artifactNameFor(job), expired: false, created_at: at(9) },
+      { id: 2, name: artifactNameFor(job), expired: false, created_at: at(45) },
+    ];
+    const octokit = stubOctokit(artifacts, { 1: junitWith(ownTest), 2: junitWith(laterAttemptTest) });
+
+    const byJobId = await collectTestCasesFromArtifacts(context as never, octokit as never, aNumber(), PREFIX, [
+      job,
+    ] as never);
+
+    expect(byJobId[job.id]?.flatMap((report) => report.cases.map((testCase) => testCase.name))).toEqual([ownTest]);
+  });
+
   it("warns and skips xml files without test cases", async () => {
     const job = aJob();
     const artifacts = [{ id: 1, name: artifactNameFor(job), expired: false }];

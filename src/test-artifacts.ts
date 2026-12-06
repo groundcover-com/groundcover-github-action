@@ -74,6 +74,10 @@ async function collectTestCasesFromArtifacts(
       core.warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
       continue;
     }
+    if (!uploadedWhileRunning(artifact, job)) {
+      core.info(`Test-report artifact "${artifact.name}" was uploaded by another attempt; skipping it`);
+      continue;
+    }
 
     const zip = await downloadArtifactZip(context, octokit, artifact.id);
     for (const file of extractXmlFilesFromZip(zip)) {
@@ -94,6 +98,21 @@ async function collectTestCasesFromArtifacts(
       `${Object.keys(testReportsByJobId).length} job(s)`,
   );
   return testReportsByJobId;
+}
+
+/**
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would
+ * land on the earlier attempt's job. A job carried into a re-run keeps its original times, so its report still fits.
+ */
+function uploadedWhileRunning(
+  artifact: Pick<components["schemas"]["artifact"], "created_at">,
+  job: Pick<components["schemas"]["job"], "started_at" | "completed_at">,
+): boolean {
+  if (!(artifact.created_at && job.started_at && job.completed_at)) {
+    return true;
+  }
+  const createdAt = Date.parse(artifact.created_at);
+  return Date.parse(job.started_at) <= createdAt && createdAt <= Date.parse(job.completed_at);
 }
 
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
