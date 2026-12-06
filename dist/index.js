@@ -48913,6 +48913,10 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
             warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
             continue;
         }
+        if (!uploadedWhileRunning(artifact, job)) {
+            info(`Test-report artifact "${artifact.name}" was uploaded by another attempt; skipping it`);
+            continue;
+        }
         const zip = await downloadArtifactZip(context, octokit, artifact.id);
         for (const file of extractXmlFilesFromZip(zip)) {
             const cases = parseJUnitTestCases(file.content, { maxMessageLength });
@@ -48929,6 +48933,17 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
     info(`Collected ${total} test case(s) in ${reports.length} report(s) from run artifacts for ` +
         `${Object.keys(testReportsByJobId).length} job(s)`);
     return testReportsByJobId;
+}
+/**
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would
+ * land on the earlier attempt's job. A job carried into a re-run keeps its original times, so its report still fits.
+ */
+function uploadedWhileRunning(artifact, job) {
+    if (!(artifact.created_at && job.started_at && job.completed_at)) {
+        return true;
+    }
+    const createdAt = Date.parse(artifact.created_at);
+    return Date.parse(job.started_at) <= createdAt && createdAt <= Date.parse(job.completed_at);
 }
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
 function reportName(cases, fileName) {
@@ -95181,7 +95196,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.0.0";
+var version = "5.0.1";
 
 function isOctokitError(err) {
     return err instanceof RequestError;
@@ -95207,6 +95222,21 @@ async function fetchWorkflowRun(token, runId, attempt) {
     const octokit = getOctokit(token);
     info(`Get workflow run for ${runId}${attempt === undefined ? "" : `, attempt ${attempt}`}`);
     return getWorkflowRun(context$1, octokit, runId, attempt);
+}
+/** The PR comment is one per PR, so an older attempt exported late must not replace a newer attempt's. */
+async function isLatestAttempt(token, workflowRun, attempt) {
+    if (attempt === undefined) {
+        return true;
+    }
+    try {
+        const latest = await getWorkflowRun(context$1, getOctokit(token), workflowRun.id);
+        return (latest.run_attempt ?? 1) <= attempt;
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        info(`Could not tell whether run ${workflowRun.id} has a newer attempt, commenting anyway: ${message}`);
+        return true;
+    }
 }
 async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs) {
     const octokit = getOctokit(token);
@@ -95364,7 +95394,11 @@ async function run() {
         info("Use Github API to fetch workflow run");
         const attempt = attemptToExport(runId);
         const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
-        if (commentOnPr) {
+        const commentOnThisAttempt = commentOnPr && (await isLatestAttempt(ghToken, workflowRun, attempt));
+        if (commentOnPr && !commentOnThisAttempt) {
+            info("Leave the PR comment to the run's newer attempt");
+        }
+        if (commentOnThisAttempt) {
             info("Post early PR comment with groundcover link");
             await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
         }
@@ -95419,7 +95453,7 @@ async function run() {
         if (loggerProvider) {
             await loggerProvider.forceFlush();
         }
-        if (commentOnPr) {
+        if (commentOnThisAttempt) {
             info("Update PR comment with trace ID");
             await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
         }
