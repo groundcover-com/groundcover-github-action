@@ -48747,18 +48747,26 @@ function unzipSync(data, opts) {
     return files;
 }
 
-async function getWorkflowRun(context, octokit, runId) {
-    const res = await octokit.rest.actions.getWorkflowRun({
-        ...context.repo,
-        run_id: runId,
-    });
+/** Without an attempt, GitHub answers with the run's latest attempt. */
+async function getWorkflowRun(context, octokit, runId, attempt) {
+    const res = attempt === undefined
+        ? await octokit.rest.actions.getWorkflowRun({ ...context.repo, run_id: runId })
+        : await octokit.rest.actions.getWorkflowRunAttempt({ ...context.repo, run_id: runId, attempt_number: attempt });
     return res.data;
 }
-async function listJobsForWorkflowRun(context, octokit, runId) {
-    return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+async function listJobsForWorkflowRun(context, octokit, runId, attempt) {
+    if (attempt === undefined) {
+        return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+            ...context.repo,
+            run_id: runId,
+            filter: "latest",
+            per_page: 100,
+        });
+    }
+    return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRunAttempt, {
         ...context.repo,
         run_id: runId,
-        filter: "latest",
+        attempt_number: attempt,
         per_page: 100,
     });
 }
@@ -48893,7 +48901,7 @@ function extractXmlFilesFromZip(zip) {
     }
     return files;
 }
-async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jobs, maxMessageLength) {
+async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jobs, attempt, maxMessageLength) {
     const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
     const testReportsByJobId = {};
     for (const artifact of artifacts) {
@@ -48903,6 +48911,10 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
         const job = matchArtifactToJob(artifact.name, prefix, jobs);
         if (!job) {
             warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
+            continue;
+        }
+        if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
+            info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
             continue;
         }
         const zip = await downloadArtifactZip(context, octokit, artifact.id);
@@ -48922,6 +48934,27 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
         `${Object.keys(testReportsByJobId).length} job(s)`);
     return testReportsByJobId;
 }
+function attemptWindow(attempt) {
+    return { start: attempt.run_started_at, end: attempt.status === "completed" ? attempt.updated_at : undefined };
+}
+function jobWindow(job) {
+    return { start: job.started_at, end: job.completed_at };
+}
+/**
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
+ * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
+ */
+function uploadedDuringAny(artifact, windows) {
+    const known = windows.filter((window) => Boolean(window.start));
+    if (!artifact.created_at || known.length === 0) {
+        return true;
+    }
+    const createdAt = Date.parse(artifact.created_at);
+    return known.some((window) => Date.parse(window.start) - CLOCK_SKEW_MS <= createdAt &&
+        (!window.end || createdAt <= Date.parse(window.end) + CLOCK_SKEW_MS));
+}
+/** Artifact and run times come from different GitHub services; a re-run can't upload this soon after the end. */
+const CLOCK_SKEW_MS = 30_000;
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
 function reportName(cases, fileName) {
     const suites = new Set(cases.map((testCase) => testCase.suite).filter(Boolean));
@@ -51595,6 +51628,10 @@ function testResultsToAttributes(testResults, attributeNames) {
         }),
     };
 }
+/** A re-run keeps the run's id, and GitHub opens the bare run URL on its latest attempt. */
+function attemptUrl(workflowRun) {
+    return `${workflowRun.html_url}/attempts/${workflowRun.run_attempt ?? 1}`;
+}
 function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
     const base = baseRef(workflowRun);
     const firstPR = workflowRun.pull_requests?.[0];
@@ -51602,7 +51639,7 @@ function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
     const headCommit = workflowRun.head_commit;
     return {
         [ATTR_CICD_PIPELINE_ACTION_NAME]: CICD_PIPELINE_ACTION_NAME_VALUE_RUN,
-        [ATTR_CICD_PIPELINE_RUN_URL_FULL]: workflowRun.html_url,
+        [ATTR_CICD_PIPELINE_RUN_URL_FULL]: attemptUrl(workflowRun),
         [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
         "cicd.pipeline.run.origin": "ci",
         "cicd.pipeline.run.number": workflowRun.run_number,
@@ -51632,7 +51669,7 @@ function legacyWorkflowRunAttributes(workflowRun, prLabels) {
         "github.run_attempt": workflowRun.run_attempt ?? 1,
         ...referencedWorkflowsToAttributes(workflowRun.referenced_workflows),
         "github.url": workflowRun.url,
-        "github.html_url": workflowRun.html_url,
+        "github.html_url": attemptUrl(workflowRun),
         "github.workflow_url": workflowRun.workflow_url,
         "github.event": workflowRun.event,
         "github.workflow": workflowRun.name ?? undefined,
@@ -95169,7 +95206,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.0.0";
+var version = "5.0.1";
 
 function isOctokitError(err) {
     return err instanceof RequestError;
@@ -95183,15 +95220,38 @@ function resolveOtlpHeaders(otlpHeaders, apiKey) {
     }
     throw new Error("Either otlpHeaders or apiKey is required");
 }
-async function fetchWorkflowRun(token, runId) {
-    const octokit = getOctokit(token);
-    info(`Get workflow run for ${runId}`);
-    return getWorkflowRun(context$1, octokit, runId);
+/** The run endpoint answers with the latest attempt, so a re-run started before this fetch would replace ours. */
+function attemptToExport(runId) {
+    const triggering = context$1.payload["workflow_run"];
+    if (triggering?.id === runId) {
+        return triggering.run_attempt;
+    }
+    return runId === context$1.runId && Number.isInteger(context$1.runAttempt) ? context$1.runAttempt : undefined;
 }
-async function fetchGithubDetails(token, runId, workflowRun, exportLogs) {
+async function fetchWorkflowRun(token, runId, attempt) {
+    const octokit = getOctokit(token);
+    info(`Get workflow run for ${runId}${attempt === undefined ? "" : `, attempt ${attempt}`}`);
+    return getWorkflowRun(context$1, octokit, runId, attempt);
+}
+/** The PR comment is one per PR, so an older attempt exported late must not replace a newer attempt's. */
+async function isLatestAttempt(token, workflowRun, attempt) {
+    if (attempt === undefined) {
+        return true;
+    }
+    try {
+        const latest = await getWorkflowRun(context$1, getOctokit(token), workflowRun.id);
+        return (latest.run_attempt ?? 1) <= attempt;
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        info(`Could not tell whether run ${workflowRun.id} has a newer attempt, commenting anyway: ${message}`);
+        return true;
+    }
+}
+async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs) {
     const octokit = getOctokit(token);
     info("Get jobs");
-    const jobs = await listJobsForWorkflowRun(context$1, octokit, runId);
+    const jobs = await listJobsForWorkflowRun(context$1, octokit, runId, attempt);
     info("Get job annotations");
     const jobsId = jobs.map((job) => job.id);
     let jobAnnotations = {};
@@ -95270,6 +95330,14 @@ function buildPrTracesUrl(baseUrl, prNumber, options) {
     }
     return `${tracesUrl}?${params.toString()}`;
 }
+/** Checked before each write: a re-run can start while this export runs. */
+async function commentUnlessNewerAttempt(token, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions, traceId) {
+    if (!(await isLatestAttempt(token, workflowRun, attempt))) {
+        info("Leave the PR comment to the run's newer attempt");
+        return;
+    }
+    await upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+}
 async function upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId) {
     const pullRequests = workflowRun.pull_requests ?? [];
     if (pullRequests.length === 0) {
@@ -95342,18 +95410,19 @@ async function run() {
             ...(groundcoverTenantUUID ? { tenantUUID: groundcoverTenantUUID } : {}),
         };
         info("Use Github API to fetch workflow run");
-        const workflowRun = await fetchWorkflowRun(ghToken, runId);
+        const attempt = attemptToExport(runId);
+        const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
         if (commentOnPr) {
             info("Post early PR comment with groundcover link");
-            await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
+            await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions);
         }
         info("Use Github API to fetch workflow details");
-        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, workflowRun, exportLogs);
+        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs);
         let testReportsByJobId = {};
         if (testResultsArtifactPrefix) {
             info(`Collect test results from run artifacts prefixed "${testResultsArtifactPrefix}"`);
             const octokit = getOctokit(ghToken);
-            testReportsByJobId = await collectTestCasesFromArtifacts(context$1, octokit, runId, testResultsArtifactPrefix, jobs, maxFailureMessageLength);
+            testReportsByJobId = await collectTestCasesFromArtifacts(context$1, octokit, runId, testResultsArtifactPrefix, jobs, workflowRun, maxFailureMessageLength);
         }
         const allTestCases = Object.values(testReportsByJobId)
             .flat()
@@ -95400,7 +95469,7 @@ async function run() {
         }
         if (commentOnPr) {
             info("Update PR comment with trace ID");
-            await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+            await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions, traceId);
         }
         await provider.shutdown();
         if (loggerProvider) {

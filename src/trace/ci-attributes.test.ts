@@ -292,7 +292,6 @@ describe("CI attribute names", () => {
       expect(span.attributes).toMatchObject({
         "cicd.pipeline.action.name": "RUN",
         "cicd.pipeline.result": "success",
-        "cicd.pipeline.run.url.full": run.html_url,
         "vcs.ref.base.name": pr.base.ref,
         "vcs.ref.base.revision": pr.base.sha,
         "vcs.change.id": String(pr.number),
@@ -308,6 +307,14 @@ describe("CI attribute names", () => {
         "cicd.commit.timestamp": run.head_commit?.timestamp,
         "cicd.change.labels": labels,
       });
+    });
+
+    it("links the run to its own attempt on GitHub, which a re-run's bare run URL does not", () => {
+      const run = aWorkflowRun({ run_attempt: 2 });
+
+      const { run: span } = exportRun("canonical", { run });
+
+      expect(span.attributes["cicd.pipeline.run.url.full"]).toBe(`${run.html_url}/attempts/${run.run_attempt}`);
     });
 
     it("titles the change only on pull-request runs", () => {
@@ -716,7 +723,7 @@ describe("CI attribute names", () => {
         "github.run_id": run.id,
         "github.run_attempt": run.run_attempt,
         "github.event": run.event,
-        "github.html_url": run.html_url,
+        "github.html_url": `${run.html_url}/attempts/${run.run_attempt}`,
         "github.status": run.status,
         "github.conclusion": run.conclusion,
         "github.head_branch": run.head_branch,

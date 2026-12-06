@@ -6,15 +6,17 @@ import type { components } from "@octokit/openapi-types";
 type Context = typeof context;
 type Octokit = InstanceType<typeof GitHub>;
 
+/** Without an attempt, GitHub answers with the run's latest attempt. */
 async function getWorkflowRun(
   context: Context,
   octokit: Octokit,
   runId: number,
+  attempt?: number,
 ): Promise<components["schemas"]["workflow-run"]> {
-  const res = await octokit.rest.actions.getWorkflowRun({
-    ...context.repo,
-    run_id: runId,
-  });
+  const res =
+    attempt === undefined
+      ? await octokit.rest.actions.getWorkflowRun({ ...context.repo, run_id: runId })
+      : await octokit.rest.actions.getWorkflowRunAttempt({ ...context.repo, run_id: runId, attempt_number: attempt });
   return res.data;
 }
 
@@ -22,11 +24,20 @@ async function listJobsForWorkflowRun(
   context: Context,
   octokit: Octokit,
   runId: number,
+  attempt?: number,
 ): Promise<components["schemas"]["job"][]> {
-  return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+  if (attempt === undefined) {
+    return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+      ...context.repo,
+      run_id: runId,
+      filter: "latest",
+      per_page: 100,
+    });
+  }
+  return await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRunAttempt, {
     ...context.repo,
     run_id: runId,
-    filter: "latest",
+    attempt_number: attempt,
     per_page: 100,
   });
 }

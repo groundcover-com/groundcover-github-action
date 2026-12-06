@@ -92,6 +92,9 @@ describe("collectTestCasesFromArtifacts", () => {
     rest: { actions: { listWorkflowRunArtifacts: jest.Mock; downloadArtifact: jest.Mock } };
   }
 
+  /** GitHub gave no times, so no artifact can be placed in another attempt. */
+  const anAttemptWithoutTimes = {} as never;
+
   function stubOctokit(artifacts: object[], zipsById: Record<number, Uint8Array>): StubOctokit {
     return {
       paginate: jest.fn(() => Promise.resolve(artifacts)),
@@ -130,10 +133,14 @@ describe("collectTestCasesFromArtifacts", () => {
       1: zipSync({ "reports-junit.xml": strToU8(junit), "notes.txt": strToU8("skip") }),
     });
 
-    const byJobId = await collectTestCasesFromArtifacts(context as never, octokit as never, aNumber(), PREFIX, [
-      job,
-      otherJob,
-    ] as never);
+    const byJobId = await collectTestCasesFromArtifacts(
+      context as never,
+      octokit as never,
+      aNumber(),
+      PREFIX,
+      [job, otherJob] as never,
+      anAttemptWithoutTimes,
+    );
 
     expect(Object.keys(byJobId)).toEqual([String(job.id)]);
     expect(byJobId[job.id]).toHaveLength(1);
@@ -144,14 +151,129 @@ describe("collectTestCasesFromArtifacts", () => {
     expect(octokit.rest.actions.downloadArtifact).toHaveBeenCalledTimes(1);
   });
 
+  describe("on a re-run run, whose artifacts span every attempt", () => {
+    const startedAt = new Date();
+    const at = (minutes: number): string => new Date(startedAt.getTime() + minutes * 60_000).toISOString();
+    const junitWith = (test: string): Uint8Array =>
+      zipSync({
+        "junit.xml": strToU8(`<testsuite><testcase classname="${aPackageName()}" name="${test}"/></testsuite>`),
+      });
+
+    async function reportedTests(
+      jobs: object[],
+      attempt: object,
+      artifacts: { name: string; createdAt: string; test: string }[],
+    ): Promise<Record<number, string[]>> {
+      const octokit = stubOctokit(
+        artifacts.map((artifact, i) => ({
+          id: i + 1,
+          name: artifact.name,
+          expired: false,
+          created_at: artifact.createdAt,
+        })),
+        Object.fromEntries(artifacts.map((artifact, i) => [i + 1, junitWith(artifact.test)])),
+      );
+      const byJobId = await collectTestCasesFromArtifacts(
+        context as never,
+        octokit as never,
+        aNumber(),
+        PREFIX,
+        jobs as never,
+        attempt as never,
+      );
+      return Object.fromEntries(
+        Object.entries(byJobId).map(([id, reports]) => [id, reports.flatMap((r) => r.cases.map((c) => c.name))]),
+      );
+    }
+
+    it("takes the exported attempt's report and skips the one a later attempt uploaded under the same name", async () => {
+      const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", run_started_at: at(0), updated_at: at(11) };
+      const [ownTest, laterTest] = [aTestName(), aTestName()];
+
+      const reported = await reportedTests([job], attempt, [
+        { name: artifactNameFor(job), createdAt: at(9), test: ownTest },
+        { name: artifactNameFor(job), createdAt: at(45), test: laterTest },
+      ]);
+
+      expect(reported).toEqual({ [job.id]: [ownTest] });
+    });
+
+    it("takes a report whose upload time trails its job's and attempt's end by a few seconds of clock skew", async () => {
+      const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", run_started_at: at(0), updated_at: at(10) };
+      const test = aTestName();
+      const fewSecondsAfterTheEnd = new Date(Date.parse(at(10)) + 5_000).toISOString();
+
+      const reported = await reportedTests([job], attempt, [
+        { name: artifactNameFor(job), createdAt: fewSecondsAfterTheEnd, test },
+      ]);
+
+      expect(reported).toEqual({ [job.id]: [test] });
+    });
+
+    it("takes a report another job of the attempt uploaded for it", async () => {
+      const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", run_started_at: at(0), updated_at: at(20) };
+      const test = aTestName();
+
+      const reported = await reportedTests([job], attempt, [{ name: artifactNameFor(job), createdAt: at(15), test }]);
+
+      expect(reported).toEqual({ [job.id]: [test] });
+    });
+
+    it("takes the report of a job carried into this attempt from an earlier one", async () => {
+      const carried = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", run_started_at: at(40), updated_at: at(50) };
+      const test = aTestName();
+
+      const reported = await reportedTests([carried], attempt, [
+        { name: artifactNameFor(carried), createdAt: at(9), test },
+      ]);
+
+      expect(reported).toEqual({ [carried.id]: [test] });
+    });
+
+    it("still places reports by their job's times when GitHub gives the attempt no start", async () => {
+      const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", updated_at: at(11) };
+      const [ownTest, laterTest] = [aTestName(), aTestName()];
+
+      const reported = await reportedTests([job], attempt, [
+        { name: artifactNameFor(job), createdAt: at(9), test: ownTest },
+        { name: artifactNameFor(job), createdAt: at(45), test: laterTest },
+      ]);
+
+      expect(reported).toEqual({ [job.id]: [ownTest] });
+    });
+
+    it("skips an earlier attempt's report while exporting an attempt still running", async () => {
+      const job = { ...aJob(), started_at: at(40), completed_at: null };
+      const attempt = { status: "in_progress", run_started_at: at(40), updated_at: at(41) };
+      const [earlierTest, ownTest] = [aTestName(), aTestName()];
+
+      const reported = await reportedTests([job], attempt, [
+        { name: artifactNameFor(job), createdAt: at(9), test: earlierTest },
+        { name: artifactNameFor(job), createdAt: at(50), test: ownTest },
+      ]);
+
+      expect(reported).toEqual({ [job.id]: [ownTest] });
+    });
+  });
+
   it("warns and skips xml files without test cases", async () => {
     const job = aJob();
     const artifacts = [{ id: 1, name: artifactNameFor(job), expired: false }];
     const octokit = stubOctokit(artifacts, { 1: zipSync({ "empty.xml": strToU8("<root/>") }) });
 
-    const byJobId = await collectTestCasesFromArtifacts(context as never, octokit as never, aNumber(), PREFIX, [
-      job,
-    ] as never);
+    const byJobId = await collectTestCasesFromArtifacts(
+      context as never,
+      octokit as never,
+      aNumber(),
+      PREFIX,
+      [job] as never,
+      anAttemptWithoutTimes,
+    );
 
     expect(byJobId).toEqual({});
     expect(warning).toHaveBeenCalledWith(expect.stringContaining("empty.xml"));

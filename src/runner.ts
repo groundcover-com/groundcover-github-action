@@ -51,22 +51,55 @@ function resolveOtlpHeaders(otlpHeaders: string, apiKey: string): string {
   throw new Error("Either otlpHeaders or apiKey is required");
 }
 
-async function fetchWorkflowRun(token: string, runId: number): Promise<GithubData["workflowRun"]> {
+/** The run endpoint answers with the latest attempt, so a re-run started before this fetch would replace ours. */
+function attemptToExport(runId: number): number | undefined {
+  const triggering = context.payload["workflow_run"] as { id?: number; run_attempt?: number } | undefined;
+  if (triggering?.id === runId) {
+    return triggering.run_attempt;
+  }
+  return runId === context.runId && Number.isInteger(context.runAttempt) ? context.runAttempt : undefined;
+}
+
+async function fetchWorkflowRun(
+  token: string,
+  runId: number,
+  attempt: number | undefined,
+): Promise<GithubData["workflowRun"]> {
   const octokit = getOctokit(token);
-  core.info(`Get workflow run for ${runId}`);
-  return getWorkflowRun(context, octokit, runId);
+  core.info(`Get workflow run for ${runId}${attempt === undefined ? "" : `, attempt ${attempt}`}`);
+  return getWorkflowRun(context, octokit, runId, attempt);
+}
+
+/** The PR comment is one per PR, so an older attempt exported late must not replace a newer attempt's. */
+async function isLatestAttempt(
+  token: string,
+  workflowRun: GithubData["workflowRun"],
+  attempt: number | undefined,
+): Promise<boolean> {
+  if (attempt === undefined) {
+    return true;
+  }
+  try {
+    const latest = await getWorkflowRun(context, getOctokit(token), workflowRun.id);
+    return (latest.run_attempt ?? 1) <= attempt;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    core.info(`Could not tell whether run ${workflowRun.id} has a newer attempt, commenting anyway: ${message}`);
+    return true;
+  }
 }
 
 async function fetchGithubDetails(
   token: string,
   runId: number,
+  attempt: number | undefined,
   workflowRun: GithubData["workflowRun"],
   exportLogs: boolean,
 ): Promise<Omit<GithubData, "workflowRun">> {
   const octokit = getOctokit(token);
 
   core.info("Get jobs");
-  const jobs = await listJobsForWorkflowRun(context, octokit, runId);
+  const jobs = await listJobsForWorkflowRun(context, octokit, runId, attempt);
 
   core.info("Get job annotations");
   const jobsId = jobs.map((job) => job.id);
@@ -146,6 +179,22 @@ function buildPrTracesUrl(baseUrl: string, prNumber: number, options: TraceLinkO
     params.set("tenantUUID", options.tenantUUID);
   }
   return `${tracesUrl}?${params.toString()}`;
+}
+
+/** Checked before each write: a re-run can start while this export runs. */
+async function commentUnlessNewerAttempt(
+  token: string,
+  workflowRun: GithubData["workflowRun"],
+  attempt: number | undefined,
+  groundcoverBaseUrl: string,
+  traceLinkOptions: TraceLinkOptions,
+  traceId?: string,
+): Promise<void> {
+  if (!(await isLatestAttempt(token, workflowRun, attempt))) {
+    core.info("Leave the PR comment to the run's newer attempt");
+    return;
+  }
+  await upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
 }
 
 async function upsertPrTraceComments(
@@ -235,17 +284,19 @@ async function run(): Promise<void> {
     };
 
     core.info("Use Github API to fetch workflow run");
-    const workflowRun = await fetchWorkflowRun(ghToken, runId);
+    const attempt = attemptToExport(runId);
+    const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
 
     if (commentOnPr) {
       core.info("Post early PR comment with groundcover link");
-      await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
+      await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions);
     }
 
     core.info("Use Github API to fetch workflow details");
     const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(
       ghToken,
       runId,
+      attempt,
       workflowRun,
       exportLogs,
     );
@@ -260,6 +311,7 @@ async function run(): Promise<void> {
         runId,
         testResultsArtifactPrefix,
         jobs,
+        workflowRun,
         maxFailureMessageLength,
       );
     }
@@ -331,7 +383,7 @@ async function run(): Promise<void> {
 
     if (commentOnPr) {
       core.info("Update PR comment with trace ID");
-      await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+      await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions, traceId);
     }
 
     await provider.shutdown();

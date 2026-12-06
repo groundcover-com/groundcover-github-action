@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { RequestError } from "@octokit/request-error";
-import { aNumber, aPullRequest, aRepository, aSha, aTestName, aWorkflowRun, unique } from "./__fixtures__/builders";
+import {
+  aJobContext,
+  aNumber,
+  aPullRequest,
+  aRepository,
+  aSha,
+  aTestName,
+  aWorkflowRun,
+  unique,
+} from "./__fixtures__/builders";
 
 const core = {
   getInput: jest.fn<(name: string) => string>(),
@@ -13,8 +22,12 @@ const core = {
 const github = {
   context: {
     runId: 123,
+    runAttempt: 1,
     repo: { owner: "o", repo: "r" },
-    payload: {} as { repository?: { default_branch?: string } },
+    payload: {} as {
+      repository?: { default_branch?: string };
+      workflow_run?: { id?: number; run_attempt?: number };
+    },
   },
   getOctokit: jest.fn(() => ({ mocked: true })),
 };
@@ -423,7 +436,7 @@ describe("run branch coverage", () => {
     await run();
 
     expect(github.getOctokit).toHaveBeenCalledWith("token-input");
-    expect(getWorkflowRun).toHaveBeenCalledWith(github.context, { mocked: true }, 789);
+    expect(getWorkflowRun).toHaveBeenCalledWith(github.context, { mocked: true }, 789, undefined);
     expect(createTracerProvider).toHaveBeenCalledWith(
       "https://localhost",
       "auth=token",
@@ -1016,6 +1029,7 @@ describe("run with testResultsArtifactPrefix", () => {
       123,
       "test-reports-",
       [{ id: 10 }],
+      expect.anything(),
       undefined,
     );
     expect(summarizeTestCases).toHaveBeenCalledWith([{ name: firstTest }, { name: secondTest }]);
@@ -1045,6 +1059,7 @@ describe("run with testResultsArtifactPrefix", () => {
     await run();
 
     expect(collectTestCasesFromArtifacts).toHaveBeenCalledWith(
+      expect.anything(),
       expect.anything(),
       expect.anything(),
       expect.anything(),
@@ -1366,5 +1381,138 @@ describe("run context on the resource", () => {
     await run();
 
     expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining("attributeNames"));
+  });
+});
+
+describe("the attempt it exports", () => {
+  beforeEach(() => {
+    core.getInput.mockReset();
+    core.setFailed.mockReset();
+    getWorkflowRun.mockReset();
+    listJobsForWorkflowRun.mockReset();
+    getJobsAnnotations.mockResolvedValue({});
+    getJobsLogs.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+    traceWorkflowRun.mockClear();
+    upsertPrTraceComment.mockClear();
+    github.context.payload = {};
+    github.context.runId = 123;
+    github.context.runAttempt = 1;
+  });
+
+  /** A run GitHub has re-run: the API's run endpoint answers with its latest attempt unless asked for one. */
+  function aRerunRun(attempts: number): { id: number; attempt: (n: number) => ReturnType<typeof aWorkflowRun> } {
+    const first = aWorkflowRun({ run_attempt: 1 });
+    const byAttempt = Array.from({ length: attempts }, (_, i) => ({ ...first, run_attempt: i + 1 }));
+    const jobsByAttempt = byAttempt.map((run) => [aJobContext({ run_id: run.id, run_attempt: run.run_attempt })]);
+    const pick = <T>(list: T[], attempt?: number): T => list[(attempt ?? attempts) - 1] as T;
+    (getWorkflowRun as jest.Mock).mockImplementation((...args: unknown[]) =>
+      Promise.resolve(pick(byAttempt, args[3] as number | undefined)),
+    );
+    (listJobsForWorkflowRun as jest.Mock).mockImplementation((...args: unknown[]) =>
+      Promise.resolve(pick(jobsByAttempt, args[3] as number | undefined)),
+    );
+    return { id: first.id, attempt: (n) => pick(byAttempt, n) };
+  }
+
+  function mockInputs(inputs: Record<string, string> = {}): void {
+    const all: Record<string, string> = { groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", ...inputs };
+    core.getInput.mockImplementation((name: string) => all[name] ?? "");
+  }
+
+  function traced(): { runAttempt: number | undefined; jobAttempts: (number | undefined)[] } {
+    const [run, jobs] = traceWorkflowRun.mock.calls[0] as unknown as [
+      { run_attempt?: number },
+      { run_attempt?: number }[],
+    ];
+    return { runAttempt: run.run_attempt, jobAttempts: jobs.map((job) => job.run_attempt) };
+  }
+
+  it("exports the attempt whose completion triggered it, even after a later attempt started", async () => {
+    const rerun = aRerunRun(2);
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id) });
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(traced()).toEqual({ runAttempt: 1, jobAttempts: [1] });
+  });
+
+  it("exports the current attempt of its own run", async () => {
+    const rerun = aRerunRun(3);
+    github.context.runId = rerun.id;
+    github.context.runAttempt = 2;
+    mockInputs();
+
+    await run();
+
+    expect(traced()).toEqual({ runAttempt: 2, jobAttempts: [2] });
+  });
+
+  it("exports the latest attempt of a run that did not trigger it", async () => {
+    const rerun = aRerunRun(2);
+    github.context.runId = rerun.id + 2;
+    github.context.payload = { workflow_run: { id: rerun.id + 1, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id) });
+
+    await run();
+
+    expect(traced()).toEqual({ runAttempt: 2, jobAttempts: [2] });
+  });
+
+  it("leaves the PR comment to a newer attempt that started before this export", async () => {
+    const rerun = aRerunRun(2);
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    expect(traced().runAttempt).toBe(1);
+    expect(upsertPrTraceComment).not.toHaveBeenCalled();
+  });
+
+  it("points the PR comment at the run's most recent attempt", async () => {
+    const rerun = aRerunRun(2);
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 2 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    expect(upsertPrTraceComment).toHaveBeenCalled();
+  });
+
+  it("still comments when it cannot tell whether a newer attempt exists", async () => {
+    const rerun = aRerunRun(2);
+    const fetchAttempt = getWorkflowRun.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    (getWorkflowRun as jest.Mock).mockImplementation((...args: unknown[]) =>
+      args[3] === undefined ? Promise.reject(new Error("rate limited")) : fetchAttempt(...args),
+    );
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(upsertPrTraceComment).toHaveBeenCalled();
+  });
+
+  it("leaves the final PR comment to a newer attempt that started during this export", async () => {
+    const rerun = aRerunRun(1);
+    const second = { ...rerun.attempt(1), run_attempt: 2 };
+    let latestFetches = 0;
+    const fetchAttempt = getWorkflowRun.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    (getWorkflowRun as jest.Mock).mockImplementation((...args: unknown[]) => {
+      if (args[3] !== undefined) return fetchAttempt(...args);
+      latestFetches += 1;
+      return Promise.resolve(latestFetches === 1 ? rerun.attempt(1) : second);
+    });
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    const bodies = upsertPrTraceComment.mock.calls.map((args) => ((args as unknown[])[2] as { body: string }).body);
+    expect(bodies.filter((body) => body.includes("Trace ID"))).toEqual([]);
   });
 });

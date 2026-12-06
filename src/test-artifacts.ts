@@ -59,6 +59,7 @@ async function collectTestCasesFromArtifacts(
   runId: number,
   prefix: string,
   jobs: components["schemas"]["job"][],
+  attempt: Attempt,
   maxMessageLength?: number,
 ): Promise<Record<number, TestReport[]>> {
   const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
@@ -72,6 +73,10 @@ async function collectTestCasesFromArtifacts(
     const job = matchArtifactToJob(artifact.name, prefix, jobs);
     if (!job) {
       core.warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
+      continue;
+    }
+    if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
+      core.info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
       continue;
     }
 
@@ -95,6 +100,45 @@ async function collectTestCasesFromArtifacts(
   );
   return testReportsByJobId;
 }
+
+type Attempt = Pick<components["schemas"]["workflow-run"], "status" | "run_started_at" | "updated_at">;
+
+/** Open-ended where GitHub has no end yet: a still-running attempt or job. */
+interface Window {
+  start: string | null | undefined;
+  end: string | null | undefined;
+}
+
+function attemptWindow(attempt: Attempt): Window {
+  return { start: attempt.run_started_at, end: attempt.status === "completed" ? attempt.updated_at : undefined };
+}
+
+function jobWindow(job: Pick<components["schemas"]["job"], "started_at" | "completed_at">): Window {
+  return { start: job.started_at, end: job.completed_at };
+}
+
+/**
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
+ * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
+ */
+function uploadedDuringAny(
+  artifact: Pick<components["schemas"]["artifact"], "created_at">,
+  windows: Window[],
+): boolean {
+  const known = windows.filter((window): window is Window & { start: string } => Boolean(window.start));
+  if (!artifact.created_at || known.length === 0) {
+    return true;
+  }
+  const createdAt = Date.parse(artifact.created_at);
+  return known.some(
+    (window) =>
+      Date.parse(window.start) - CLOCK_SKEW_MS <= createdAt &&
+      (!window.end || createdAt <= Date.parse(window.end) + CLOCK_SKEW_MS),
+  );
+}
+
+/** Artifact and run times come from different GitHub services; a re-run can't upload this soon after the end. */
+const CLOCK_SKEW_MS = 30_000;
 
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
 function reportName(cases: TestCase[], fileName: string): string {
