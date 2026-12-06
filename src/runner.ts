@@ -70,6 +70,25 @@ async function fetchWorkflowRun(
   return getWorkflowRun(context, octokit, runId, attempt);
 }
 
+/** The PR comment is one per PR, so an older attempt exported late must not replace a newer attempt's. */
+async function isLatestAttempt(
+  token: string,
+  workflowRun: GithubData["workflowRun"],
+  attempt: number | undefined,
+): Promise<boolean> {
+  if (attempt === undefined) {
+    return true;
+  }
+  try {
+    const latest = await getWorkflowRun(context, getOctokit(token), workflowRun.id);
+    return (latest.run_attempt ?? 1) <= attempt;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    core.info(`Could not tell whether run ${workflowRun.id} has a newer attempt, commenting anyway: ${message}`);
+    return true;
+  }
+}
+
 async function fetchGithubDetails(
   token: string,
   runId: number,
@@ -252,7 +271,11 @@ async function run(): Promise<void> {
     const attempt = attemptToExport(runId);
     const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
 
-    if (commentOnPr) {
+    const commentOnThisAttempt = commentOnPr && (await isLatestAttempt(ghToken, workflowRun, attempt));
+    if (commentOnPr && !commentOnThisAttempt) {
+      core.info("Leave the PR comment to the run's newer attempt");
+    }
+    if (commentOnThisAttempt) {
       core.info("Post early PR comment with groundcover link");
       await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
     }
@@ -345,7 +368,7 @@ async function run(): Promise<void> {
       await loggerProvider.forceFlush();
     }
 
-    if (commentOnPr) {
+    if (commentOnThisAttempt) {
       core.info("Update PR comment with trace ID");
       await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
     }

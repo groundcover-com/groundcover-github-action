@@ -1392,6 +1392,7 @@ describe("the attempt it exports", () => {
     getJobsLogs.mockResolvedValue({});
     getPRsLabels.mockResolvedValue({});
     traceWorkflowRun.mockClear();
+    upsertPrTraceComment.mockClear();
     github.context.payload = {};
     github.context.runId = 123;
     github.context.runAttempt = 1;
@@ -1456,5 +1457,41 @@ describe("the attempt it exports", () => {
     await run();
 
     expect(traced()).toEqual({ runAttempt: 2, jobAttempts: [2] });
+  });
+
+  it("leaves the PR comment to a newer attempt that started before this export", async () => {
+    const rerun = aRerunRun(2);
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    expect(traced().runAttempt).toBe(1);
+    expect(upsertPrTraceComment).not.toHaveBeenCalled();
+  });
+
+  it("points the PR comment at the run's most recent attempt", async () => {
+    const rerun = aRerunRun(2);
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 2 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    expect(upsertPrTraceComment).toHaveBeenCalled();
+  });
+
+  it("still comments when it cannot tell whether a newer attempt exists", async () => {
+    const rerun = aRerunRun(2);
+    const fetchAttempt = getWorkflowRun.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    (getWorkflowRun as jest.Mock).mockImplementation((...args: unknown[]) =>
+      args[3] === undefined ? Promise.reject(new Error("rate limited")) : fetchAttempt(...args),
+    );
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(upsertPrTraceComment).toHaveBeenCalled();
   });
 });
