@@ -51595,6 +51595,10 @@ function testResultsToAttributes(testResults, attributeNames) {
         }),
     };
 }
+/** A re-run keeps the run's id, and GitHub opens the bare run URL on its latest attempt. */
+function attemptUrl(workflowRun) {
+    return `${workflowRun.html_url}/attempts/${workflowRun.run_attempt ?? 1}`;
+}
 function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
     const base = baseRef(workflowRun);
     const firstPR = workflowRun.pull_requests?.[0];
@@ -51602,7 +51606,7 @@ function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
     const headCommit = workflowRun.head_commit;
     return {
         [ATTR_CICD_PIPELINE_ACTION_NAME]: CICD_PIPELINE_ACTION_NAME_VALUE_RUN,
-        [ATTR_CICD_PIPELINE_RUN_URL_FULL]: workflowRun.html_url,
+        [ATTR_CICD_PIPELINE_RUN_URL_FULL]: attemptUrl(workflowRun),
         [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
         "cicd.pipeline.run.origin": "ci",
         "cicd.pipeline.run.number": workflowRun.run_number,
@@ -51632,7 +51636,7 @@ function legacyWorkflowRunAttributes(workflowRun, prLabels) {
         "github.run_attempt": workflowRun.run_attempt ?? 1,
         ...referencedWorkflowsToAttributes(workflowRun.referenced_workflows),
         "github.url": workflowRun.url,
-        "github.html_url": workflowRun.html_url,
+        "github.html_url": attemptUrl(workflowRun),
         "github.workflow_url": workflowRun.workflow_url,
         "github.event": workflowRun.event,
         "github.workflow": workflowRun.name ?? undefined,

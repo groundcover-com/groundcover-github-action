@@ -247,7 +247,9 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["cicd.pipeline.name"]).toBe("CI");
     expect(rootSpan?.attributes["cicd.pipeline.run.id"]).toBe(String(workflowRun.id));
     expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_ACTION_NAME]).toBe(CICD_PIPELINE_ACTION_NAME_VALUE_RUN);
-    expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_RUN_URL_FULL]).toBe("https://github.com/o/r/actions/runs/1000");
+    expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_RUN_URL_FULL]).toBe(
+      "https://github.com/o/r/actions/runs/1000/attempts/1",
+    );
     expect(rootSpan?.attributes["github.run_id"]).toBe(1000);
     expect(rootSpan?.attributes["github.event"]).toBe("push");
     expect(rootSpan?.attributes["github.head_sha"]).toBe("abc123def456");
