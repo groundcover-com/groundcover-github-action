@@ -221,6 +221,19 @@ describe("collectTestCasesFromArtifacts", () => {
       expect(reported).toEqual({ [carried.id]: [test] });
     });
 
+    it("still places reports by their job's times when GitHub gives the attempt no start", async () => {
+      const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", updated_at: at(11) };
+      const [ownTest, laterTest] = [aTestName(), aTestName()];
+
+      const reported = await reportedTests([job], attempt, [
+        { name: artifactNameFor(job), createdAt: at(9), test: ownTest },
+        { name: artifactNameFor(job), createdAt: at(45), test: laterTest },
+      ]);
+
+      expect(reported).toEqual({ [job.id]: [ownTest] });
+    });
+
     it("skips an earlier attempt's report while exporting an attempt still running", async () => {
       const job = { ...aJob(), started_at: at(40), completed_at: null };
       const attempt = { status: "in_progress", run_started_at: at(40), updated_at: at(41) };

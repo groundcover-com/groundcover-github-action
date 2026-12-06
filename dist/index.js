@@ -48913,7 +48913,7 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
             warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
             continue;
         }
-        if (!(uploadedDuring(artifact, attemptWindow(attempt)) || uploadedDuring(artifact, jobWindow(job)))) {
+        if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
             info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
             continue;
         }
@@ -48944,12 +48944,13 @@ function jobWindow(job) {
  * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
  * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
  */
-function uploadedDuring(artifact, window) {
-    if (!(artifact.created_at && window.start)) {
+function uploadedDuringAny(artifact, windows) {
+    const known = windows.filter((window) => Boolean(window.start));
+    if (!artifact.created_at || known.length === 0) {
         return true;
     }
     const createdAt = Date.parse(artifact.created_at);
-    return Date.parse(window.start) <= createdAt && (!window.end || createdAt <= Date.parse(window.end));
+    return known.some((window) => Date.parse(window.start) <= createdAt && (!window.end || createdAt <= Date.parse(window.end)));
 }
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
 function reportName(cases, fileName) {
