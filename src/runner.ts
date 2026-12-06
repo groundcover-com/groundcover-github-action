@@ -181,6 +181,22 @@ function buildPrTracesUrl(baseUrl: string, prNumber: number, options: TraceLinkO
   return `${tracesUrl}?${params.toString()}`;
 }
 
+/** Checked before each write: a re-run can start while this export runs. */
+async function commentUnlessNewerAttempt(
+  token: string,
+  workflowRun: GithubData["workflowRun"],
+  attempt: number | undefined,
+  groundcoverBaseUrl: string,
+  traceLinkOptions: TraceLinkOptions,
+  traceId?: string,
+): Promise<void> {
+  if (!(await isLatestAttempt(token, workflowRun, attempt))) {
+    core.info("Leave the PR comment to the run's newer attempt");
+    return;
+  }
+  await upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+}
+
 async function upsertPrTraceComments(
   token: string,
   workflowRun: GithubData["workflowRun"],
@@ -271,13 +287,9 @@ async function run(): Promise<void> {
     const attempt = attemptToExport(runId);
     const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
 
-    const commentOnThisAttempt = commentOnPr && (await isLatestAttempt(ghToken, workflowRun, attempt));
-    if (commentOnPr && !commentOnThisAttempt) {
-      core.info("Leave the PR comment to the run's newer attempt");
-    }
-    if (commentOnThisAttempt) {
+    if (commentOnPr) {
       core.info("Post early PR comment with groundcover link");
-      await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
+      await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions);
     }
 
     core.info("Use Github API to fetch workflow details");
@@ -299,6 +311,7 @@ async function run(): Promise<void> {
         runId,
         testResultsArtifactPrefix,
         jobs,
+        workflowRun,
         maxFailureMessageLength,
       );
     }
@@ -368,9 +381,9 @@ async function run(): Promise<void> {
       await loggerProvider.forceFlush();
     }
 
-    if (commentOnThisAttempt) {
+    if (commentOnPr) {
       core.info("Update PR comment with trace ID");
-      await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+      await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions, traceId);
     }
 
     await provider.shutdown();

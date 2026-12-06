@@ -59,6 +59,7 @@ async function collectTestCasesFromArtifacts(
   runId: number,
   prefix: string,
   jobs: components["schemas"]["job"][],
+  attempt: Attempt,
   maxMessageLength?: number,
 ): Promise<Record<number, TestReport[]>> {
   const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
@@ -74,8 +75,8 @@ async function collectTestCasesFromArtifacts(
       core.warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
       continue;
     }
-    if (!uploadedWhileRunning(artifact, job)) {
-      core.info(`Test-report artifact "${artifact.name}" was uploaded by another attempt; skipping it`);
+    if (!(uploadedDuring(artifact, attemptWindow(attempt)) || uploadedDuring(artifact, jobWindow(job)))) {
+      core.info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
       continue;
     }
 
@@ -100,19 +101,32 @@ async function collectTestCasesFromArtifacts(
   return testReportsByJobId;
 }
 
+type Attempt = Pick<components["schemas"]["workflow-run"], "status" | "run_started_at" | "updated_at">;
+
+/** Open-ended where GitHub has no end yet: a still-running attempt or job. */
+interface Window {
+  start: string | null | undefined;
+  end: string | null | undefined;
+}
+
+function attemptWindow(attempt: Attempt): Window {
+  return { start: attempt.run_started_at, end: attempt.status === "completed" ? attempt.updated_at : undefined };
+}
+
+function jobWindow(job: Pick<components["schemas"]["job"], "started_at" | "completed_at">): Window {
+  return { start: job.started_at, end: job.completed_at };
+}
+
 /**
- * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would
- * land on the earlier attempt's job. A job carried into a re-run keeps its original times, so its report still fits.
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
+ * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
  */
-function uploadedWhileRunning(
-  artifact: Pick<components["schemas"]["artifact"], "created_at">,
-  job: Pick<components["schemas"]["job"], "started_at" | "completed_at">,
-): boolean {
-  if (!(artifact.created_at && job.started_at && job.completed_at)) {
+function uploadedDuring(artifact: Pick<components["schemas"]["artifact"], "created_at">, window: Window): boolean {
+  if (!(artifact.created_at && window.start)) {
     return true;
   }
   const createdAt = Date.parse(artifact.created_at);
-  return Date.parse(job.started_at) <= createdAt && createdAt <= Date.parse(job.completed_at);
+  return Date.parse(window.start) <= createdAt && (!window.end || createdAt <= Date.parse(window.end));
 }
 
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */

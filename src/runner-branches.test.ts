@@ -1029,6 +1029,7 @@ describe("run with testResultsArtifactPrefix", () => {
       123,
       "test-reports-",
       [{ id: 10 }],
+      expect.anything(),
       undefined,
     );
     expect(summarizeTestCases).toHaveBeenCalledWith([{ name: firstTest }, { name: secondTest }]);
@@ -1058,6 +1059,7 @@ describe("run with testResultsArtifactPrefix", () => {
     await run();
 
     expect(collectTestCasesFromArtifacts).toHaveBeenCalledWith(
+      expect.anything(),
       expect.anything(),
       expect.anything(),
       expect.anything(),
@@ -1493,5 +1495,24 @@ describe("the attempt it exports", () => {
 
     expect(core.setFailed).not.toHaveBeenCalled();
     expect(upsertPrTraceComment).toHaveBeenCalled();
+  });
+
+  it("leaves the final PR comment to a newer attempt that started during this export", async () => {
+    const rerun = aRerunRun(1);
+    const second = { ...rerun.attempt(1), run_attempt: 2 };
+    let latestFetches = 0;
+    const fetchAttempt = getWorkflowRun.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    (getWorkflowRun as jest.Mock).mockImplementation((...args: unknown[]) => {
+      if (args[3] !== undefined) return fetchAttempt(...args);
+      latestFetches += 1;
+      return Promise.resolve(latestFetches === 1 ? rerun.attempt(1) : second);
+    });
+    github.context.payload = { workflow_run: { id: rerun.id, run_attempt: 1 } };
+    mockInputs({ runId: String(rerun.id), commentOnPr: "true" });
+
+    await run();
+
+    const bodies = upsertPrTraceComment.mock.calls.map((args) => ((args as unknown[])[2] as { body: string }).body);
+    expect(bodies.filter((body) => body.includes("Trace ID"))).toEqual([]);
   });
 });

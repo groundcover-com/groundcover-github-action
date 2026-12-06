@@ -48901,7 +48901,7 @@ function extractXmlFilesFromZip(zip) {
     }
     return files;
 }
-async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jobs, maxMessageLength) {
+async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jobs, attempt, maxMessageLength) {
     const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
     const testReportsByJobId = {};
     for (const artifact of artifacts) {
@@ -48913,8 +48913,8 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
             warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
             continue;
         }
-        if (!uploadedWhileRunning(artifact, job)) {
-            info(`Test-report artifact "${artifact.name}" was uploaded by another attempt; skipping it`);
+        if (!(uploadedDuring(artifact, attemptWindow(attempt)) || uploadedDuring(artifact, jobWindow(job)))) {
+            info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
             continue;
         }
         const zip = await downloadArtifactZip(context, octokit, artifact.id);
@@ -48934,16 +48934,22 @@ async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jo
         `${Object.keys(testReportsByJobId).length} job(s)`);
     return testReportsByJobId;
 }
+function attemptWindow(attempt) {
+    return { start: attempt.run_started_at, end: attempt.status === "completed" ? attempt.updated_at : undefined };
+}
+function jobWindow(job) {
+    return { start: job.started_at, end: job.completed_at };
+}
 /**
- * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would
- * land on the earlier attempt's job. A job carried into a re-run keeps its original times, so its report still fits.
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
+ * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
  */
-function uploadedWhileRunning(artifact, job) {
-    if (!(artifact.created_at && job.started_at && job.completed_at)) {
+function uploadedDuring(artifact, window) {
+    if (!(artifact.created_at && window.start)) {
         return true;
     }
     const createdAt = Date.parse(artifact.created_at);
-    return Date.parse(job.started_at) <= createdAt && createdAt <= Date.parse(job.completed_at);
+    return Date.parse(window.start) <= createdAt && (!window.end || createdAt <= Date.parse(window.end));
 }
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
 function reportName(cases, fileName) {
@@ -95320,6 +95326,14 @@ function buildPrTracesUrl(baseUrl, prNumber, options) {
     }
     return `${tracesUrl}?${params.toString()}`;
 }
+/** Checked before each write: a re-run can start while this export runs. */
+async function commentUnlessNewerAttempt(token, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions, traceId) {
+    if (!(await isLatestAttempt(token, workflowRun, attempt))) {
+        info("Leave the PR comment to the run's newer attempt");
+        return;
+    }
+    await upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+}
 async function upsertPrTraceComments(token, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId) {
     const pullRequests = workflowRun.pull_requests ?? [];
     if (pullRequests.length === 0) {
@@ -95394,13 +95408,9 @@ async function run() {
         info("Use Github API to fetch workflow run");
         const attempt = attemptToExport(runId);
         const workflowRun = await fetchWorkflowRun(ghToken, runId, attempt);
-        const commentOnThisAttempt = commentOnPr && (await isLatestAttempt(ghToken, workflowRun, attempt));
-        if (commentOnPr && !commentOnThisAttempt) {
-            info("Leave the PR comment to the run's newer attempt");
-        }
-        if (commentOnThisAttempt) {
+        if (commentOnPr) {
             info("Post early PR comment with groundcover link");
-            await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions);
+            await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions);
         }
         info("Use Github API to fetch workflow details");
         const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs);
@@ -95408,7 +95418,7 @@ async function run() {
         if (testResultsArtifactPrefix) {
             info(`Collect test results from run artifacts prefixed "${testResultsArtifactPrefix}"`);
             const octokit = getOctokit(ghToken);
-            testReportsByJobId = await collectTestCasesFromArtifacts(context$1, octokit, runId, testResultsArtifactPrefix, jobs, maxFailureMessageLength);
+            testReportsByJobId = await collectTestCasesFromArtifacts(context$1, octokit, runId, testResultsArtifactPrefix, jobs, workflowRun, maxFailureMessageLength);
         }
         const allTestCases = Object.values(testReportsByJobId)
             .flat()
@@ -95453,9 +95463,9 @@ async function run() {
         if (loggerProvider) {
             await loggerProvider.forceFlush();
         }
-        if (commentOnThisAttempt) {
+        if (commentOnPr) {
             info("Update PR comment with trace ID");
-            await upsertPrTraceComments(ghToken, workflowRun, groundcoverBaseUrl, traceLinkOptions, traceId);
+            await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions, traceId);
         }
         await provider.shutdown();
         if (loggerProvider) {
