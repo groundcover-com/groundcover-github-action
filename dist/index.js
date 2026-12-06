@@ -48950,8 +48950,11 @@ function uploadedDuringAny(artifact, windows) {
         return true;
     }
     const createdAt = Date.parse(artifact.created_at);
-    return known.some((window) => Date.parse(window.start) <= createdAt && (!window.end || createdAt <= Date.parse(window.end)));
+    return known.some((window) => Date.parse(window.start) - CLOCK_SKEW_MS <= createdAt &&
+        (!window.end || createdAt <= Date.parse(window.end) + CLOCK_SKEW_MS));
 }
+/** Artifact and run times come from different GitHub services; a re-run can't upload this soon after the end. */
+const CLOCK_SKEW_MS = 30_000;
 /** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
 function reportName(cases, fileName) {
     const suites = new Set(cases.map((testCase) => testCase.suite).filter(Boolean));

@@ -199,6 +199,19 @@ describe("collectTestCasesFromArtifacts", () => {
       expect(reported).toEqual({ [job.id]: [ownTest] });
     });
 
+    it("takes a report whose upload time trails its job's and attempt's end by a few seconds of clock skew", async () => {
+      const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const attempt = { status: "completed", run_started_at: at(0), updated_at: at(10) };
+      const test = aTestName();
+      const fewSecondsAfterTheEnd = new Date(Date.parse(at(10)) + 5_000).toISOString();
+
+      const reported = await reportedTests([job], attempt, [
+        { name: artifactNameFor(job), createdAt: fewSecondsAfterTheEnd, test },
+      ]);
+
+      expect(reported).toEqual({ [job.id]: [test] });
+    });
+
     it("takes a report another job of the attempt uploaded for it", async () => {
       const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
       const attempt = { status: "completed", run_started_at: at(0), updated_at: at(20) };
