@@ -14,9 +14,11 @@ const config = {
   },
   plugins: [
     typescript(),
-    // OTel 3.x picks its platform code via package "imports" (#platform); without the
-    // node condition rollup bundles the browser fetch exporters and webjs resource.
-    nodeResolve({ preferBuiltins: true, exportConditions: ["node"] }),
+    // OTel 3.x picks its platform code via package "imports" (#platform): without
+    // "node" rollup bundles the browser exporters. Its ESM gRPC exporter loads
+    // @grpc/grpc-js through createRequire, which rollup leaves as a runtime require
+    // that fails on a runner with no node_modules; "require" takes the CJS build.
+    nodeResolve({ preferBuiltins: true, exportConditions: ["node", "require"] }),
     commonjs({
       transformMixedEsModules: true,
     }),
