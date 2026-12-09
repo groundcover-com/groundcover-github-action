@@ -162,7 +162,7 @@ describe("run branch coverage", () => {
 
     await run();
 
-    expect(getJobsLogs).toHaveBeenCalledWith(github.context, { mocked: true }, [10]);
+    expect(getJobsLogs).toHaveBeenCalledWith(github.context, { mocked: true }, [{ id: 10 }]);
     expect(traceWorkflowRun).toHaveBeenCalledWith(
       expect.any(Object),
       [{ id: 10 }],

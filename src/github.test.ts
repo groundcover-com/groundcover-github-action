@@ -1,8 +1,10 @@
 import { jest, describe, it, expect, afterEach } from "@jest/globals";
 import type { context as ghContext } from "@actions/github";
-import type { Octokit } from "./github.js";
+import { RequestError } from "@octokit/request-error";
+import type { JobSummary, Octokit } from "./github.js";
 
 const coreMock = {
+  info: jest.fn<(message: string) => void>(),
   warning: jest.fn<(message: string) => void>(),
 };
 
@@ -12,6 +14,29 @@ const { getWorkflowRun, listJobsForWorkflowRun, getJobsAnnotations, getPRsLabels
   await import("./github.js");
 
 type Context = typeof ghContext;
+
+const aStep = { name: "Run tests", status: "completed", conclusion: "success", number: 1 } as const;
+
+const ranJob = (id: number): JobSummary => ({
+  id,
+  conclusion: "success",
+  runner_id: 7,
+  runner_name: "runner-7",
+  steps: [aStep],
+});
+
+/** What GitHub returns for a job no runner picked up: both runner forms occur. */
+const runnerlessJob = (
+  id: number,
+  conclusion: JobSummary["conclusion"],
+  form: "null" | "zero" = "null",
+): JobSummary => ({
+  id,
+  conclusion,
+  runner_id: form === "null" ? null : 0,
+  runner_name: form === "null" ? null : "",
+  steps: [],
+});
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function createMocks() {
@@ -74,6 +99,7 @@ describe("github", () => {
   afterEach(() => {
     jest.restoreAllMocks();
     coreMock.warning.mockClear();
+    coreMock.info.mockClear();
   });
 
   describe("getJobsLogs", () => {
@@ -84,7 +110,7 @@ describe("github", () => {
         .mockResolvedValueOnce({ data: "job-1 logs" })
         .mockResolvedValueOnce({ data: "job-2 logs" });
 
-      const result = await getJobsLogs(mockContext, mockOctokit, [100, 200]);
+      const result = await getJobsLogs(mockContext, mockOctokit, [ranJob(100), ranJob(200)]);
 
       expect(result).toEqual({ 100: "job-1 logs", 200: "job-2 logs" });
       expect(downloadJobLogsForWorkflowRunFn).toHaveBeenCalledWith({
@@ -104,7 +130,7 @@ describe("github", () => {
 
       downloadJobLogsForWorkflowRunFn.mockResolvedValue({ data: "" });
 
-      const result = await getJobsLogs(mockContext, mockOctokit, [100]);
+      const result = await getJobsLogs(mockContext, mockOctokit, [ranJob(100)]);
 
       expect(result).toEqual({});
       expect(coreMock.warning).toHaveBeenCalledWith("Skipping logs for job 100: Empty log content for job 100");
@@ -115,7 +141,7 @@ describe("github", () => {
 
       downloadJobLogsForWorkflowRunFn.mockResolvedValue({ data: undefined });
 
-      const result = await getJobsLogs(mockContext, mockOctokit, [100]);
+      const result = await getJobsLogs(mockContext, mockOctokit, [ranJob(100)]);
 
       expect(result).toEqual({});
       expect(coreMock.warning).toHaveBeenCalledWith("Skipping logs for job 100: Empty log content for job 100");
@@ -126,7 +152,7 @@ describe("github", () => {
 
       downloadJobLogsForWorkflowRunFn.mockRejectedValue("string error");
 
-      const result = await getJobsLogs(mockContext, mockOctokit, [100]);
+      const result = await getJobsLogs(mockContext, mockOctokit, [ranJob(100)]);
 
       expect(result).toEqual({});
       expect(coreMock.warning).toHaveBeenCalledWith("Skipping logs for job 100: string error");
@@ -139,10 +165,85 @@ describe("github", () => {
         data: "",
       });
 
-      const result = await getJobsLogs(mockContext, mockOctokit, [100, 200]);
+      const result = await getJobsLogs(mockContext, mockOctokit, [ranJob(100), ranJob(200)]);
 
       expect(result).toEqual({ 100: "job-1 logs" });
       expect(coreMock.warning).toHaveBeenCalledWith("Skipping logs for job 200: Empty log content for job 200");
+    });
+
+    it("does not ask for the logs of a job skipped by its if:", async () => {
+      const { mockContext, mockOctokit, downloadJobLogsForWorkflowRunFn } = createMocks();
+      downloadJobLogsForWorkflowRunFn.mockResolvedValue({ data: "job-1 logs" });
+
+      const result = await getJobsLogs(mockContext, mockOctokit, [ranJob(100), runnerlessJob(200, "skipped")]);
+
+      expect(result).toEqual({ 100: "job-1 logs" });
+      expect(downloadJobLogsForWorkflowRunFn).toHaveBeenCalledTimes(1);
+      expect(downloadJobLogsForWorkflowRunFn).toHaveBeenCalledWith(expect.objectContaining({ job_id: 100 }));
+      expect(coreMock.warning).not.toHaveBeenCalled();
+    });
+
+    it("does not ask for the logs of a job cancelled before a runner picked it up", async () => {
+      const { mockContext, mockOctokit, downloadJobLogsForWorkflowRunFn } = createMocks();
+
+      const result = await getJobsLogs(mockContext, mockOctokit, [
+        runnerlessJob(100, "cancelled", "null"),
+        runnerlessJob(200, "cancelled", "zero"),
+      ]);
+
+      expect(result).toEqual({});
+      expect(downloadJobLogsForWorkflowRunFn).not.toHaveBeenCalled();
+      expect(coreMock.warning).not.toHaveBeenCalled();
+    });
+
+    it("does not ask for the logs of a job still waiting for a runner", async () => {
+      const { mockContext, mockOctokit, downloadJobLogsForWorkflowRunFn } = createMocks();
+
+      const result = await getJobsLogs(mockContext, mockOctokit, [runnerlessJob(100, null)]);
+
+      expect(result).toEqual({});
+      expect(downloadJobLogsForWorkflowRunFn).not.toHaveBeenCalled();
+      expect(coreMock.warning).not.toHaveBeenCalled();
+    });
+
+    it("says which jobs' logs it did not ask for", async () => {
+      const { mockContext, mockOctokit } = createMocks();
+
+      await getJobsLogs(mockContext, mockOctokit, [runnerlessJob(100, "skipped"), runnerlessJob(200, "cancelled")]);
+
+      expect(coreMock.info).toHaveBeenCalledWith("Not fetching logs for jobs that never ran: 100, 200");
+    });
+
+    it("asks for the logs of a job that has only its runner's id, only its name, or only steps", async () => {
+      const { mockContext, mockOctokit, downloadJobLogsForWorkflowRunFn } = createMocks();
+      downloadJobLogsForWorkflowRunFn.mockResolvedValue({ data: "logs" });
+
+      const result = await getJobsLogs(mockContext, mockOctokit, [
+        { ...runnerlessJob(100, "success"), runner_id: 7 },
+        { ...runnerlessJob(200, "success"), runner_name: "runner-7" },
+        { ...runnerlessJob(300, "failure"), steps: [aStep] },
+      ]);
+
+      expect(result).toEqual({ 100: "logs", 200: "logs", 300: "logs" });
+      expect(coreMock.info).not.toHaveBeenCalled();
+    });
+
+    it("still asks for the logs of a job cancelled after it started", async () => {
+      const { mockContext, mockOctokit, downloadJobLogsForWorkflowRunFn } = createMocks();
+      downloadJobLogsForWorkflowRunFn.mockResolvedValue({ data: "partial logs" });
+
+      const result = await getJobsLogs(mockContext, mockOctokit, [{ ...ranJob(100), conclusion: "cancelled" }]);
+
+      expect(result).toEqual({ 100: "partial logs" });
+    });
+
+    it("still warns when the log of a job that ran cannot be downloaded", async () => {
+      const { mockContext, mockOctokit, downloadJobLogsForWorkflowRunFn } = createMocks();
+      downloadJobLogsForWorkflowRunFn.mockRejectedValue(new Error("Not Found"));
+
+      await getJobsLogs(mockContext, mockOctokit, [ranJob(100)]);
+
+      expect(coreMock.warning).toHaveBeenCalledWith("Skipping logs for job 100: Not Found");
     });
   });
 
@@ -221,7 +322,7 @@ describe("github", () => {
       const annotations2 = [{ annotation_level: "failure", message: "err1" }];
       paginate.mockResolvedValueOnce(annotations1).mockResolvedValueOnce(annotations2);
 
-      const result = await getJobsAnnotations(mockContext, mockOctokit, [100, 200]);
+      const result = await getJobsAnnotations(mockContext, mockOctokit, [ranJob(100), ranJob(200)]);
 
       expect(result).toEqual({
         100: annotations1,
@@ -246,6 +347,54 @@ describe("github", () => {
       const result = await getJobsAnnotations(mockContext, mockOctokit, []);
 
       expect(result).toEqual({});
+    });
+
+    it("does not ask for the annotations of a job skipped by its if:", async () => {
+      const { mockContext, mockOctokit, paginate } = createMocks();
+      paginate.mockResolvedValue([]);
+
+      const result = await getJobsAnnotations(mockContext, mockOctokit, [ranJob(100), runnerlessJob(200, "skipped")]);
+
+      expect(result).toEqual({ 100: [] });
+      expect(paginate).toHaveBeenCalledTimes(1);
+    });
+
+    it("still asks for the annotations of a job cancelled before a runner picked it up", async () => {
+      const { mockContext, mockOctokit, paginate } = createMocks();
+      const why = [
+        { annotation_level: "failure", message: "Canceling since a higher priority waiting request exists" },
+      ];
+      paginate.mockResolvedValue(why);
+
+      const result = await getJobsAnnotations(mockContext, mockOctokit, [runnerlessJob(100, "cancelled", "zero")]);
+
+      expect(result).toEqual({ 100: why });
+    });
+
+    it("keeps the other jobs' annotations when GitHub refuses one job's", async () => {
+      const { mockContext, mockOctokit, paginate } = createMocks();
+      const annotations = [{ annotation_level: "warning", message: "warn" }];
+      paginate
+        .mockResolvedValueOnce(annotations)
+        .mockRejectedValueOnce(
+          new RequestError("Server Error", 502, {
+            response: { headers: {}, status: 502, url: "", data: {} },
+            request: { method: "GET", url: "/test", headers: {} },
+          }),
+        )
+        .mockResolvedValueOnce(annotations);
+
+      const result = await getJobsAnnotations(mockContext, mockOctokit, [ranJob(100), ranJob(200), ranJob(300)]);
+
+      expect(result).toEqual({ 100: annotations, 300: annotations });
+      expect(coreMock.info).toHaveBeenCalledWith("Skipping annotations for job 200: Server Error");
+    });
+
+    it("still fails on an error that is not GitHub's answer", async () => {
+      const { mockContext, mockOctokit, paginate } = createMocks();
+      paginate.mockRejectedValue(new TypeError("bug"));
+
+      await expect(getJobsAnnotations(mockContext, mockOctokit, [ranJob(100)])).rejects.toThrow("bug");
     });
   });
 
