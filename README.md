@@ -328,6 +328,7 @@ Span attributes follow the OpenTelemetry [CI/CD](https://opentelemetry.io/docs/s
 - `cicd.conclusion` is its outcome: `success`, `failure`, `timed_out`, `cancelled` or `skipped`. Failed and timed-out spans have status ERROR and `error.type` set to that conclusion.
 - `cicd.pipeline.task.name` and `cicd.pipeline.task.run.id` always name the job, also on its steps, test reports, tests and log records. A step names itself with `cicd.pipeline.task.step.name` and `cicd.pipeline.task.step.number`.
 - The run's context (repository, workflow, run id and attempt, trigger, head branch and SHA, PR number) is on the resource, so every span inherits it.
+- The run span starts when its attempt started. After "Re-run failed jobs", the jobs carried over from earlier attempts keep their earlier times, so they start before the run span. `cicd.pipeline.run.created_at` is when the run's first attempt was created, so a search for the run's spans can start there. The `queue` span runs from the run's start to the first job that started after it; a run whose jobs all started earlier has no `queue` span.
 
 With `attributeNames: canonical`, no span, log record or resource carries a `github.*` key. The default, `both`, also sends every key 4.x sent, so a backend that still reads the old names keeps working.
 
