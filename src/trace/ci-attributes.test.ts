@@ -1,12 +1,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
-import { type Attributes, context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
-import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  type ReadableSpan,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+  type Attributes,
+  context,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  logs,
+  type LoggerProvider,
+} from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { TracerProvider, InMemorySpanExporter, type ReadableSpan, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import type { components } from "@octokit/openapi-types";
 import type { TestResultsSummary } from "../test-results";
 import type { TestReport } from "./test-trace";
@@ -36,10 +39,8 @@ interface EmittedLog {
   attributes: Attributes;
 }
 const emit = jest.fn<(record: EmittedLog) => void>();
-jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
-  logs: { getLogger: () => ({ emit }) },
-  SeverityNumber: { INFO: 9, WARN: 13, ERROR: 17 },
-}));
+logs.disable();
+logs.setGlobalLoggerProvider({ getLogger: () => ({ emit }) } as unknown as LoggerProvider);
 
 const { traceWorkflowRun } = await import("./workflow.js");
 
@@ -174,7 +175,9 @@ describe("CI attribute names", () => {
     const contextManager = new AsyncLocalStorageContextManager();
     contextManager.enable();
     context.setGlobalContextManager(contextManager);
-    trace.setGlobalTracerProvider(new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }));
+    trace.setGlobalTracerProvider(
+      new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: exporter })] }),
+    );
   });
 
   afterEach(() => {

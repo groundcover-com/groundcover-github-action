@@ -1,5 +1,4 @@
-import { type Attributes, context, type Span, SpanKind, trace } from "@opentelemetry/api";
-import { logs, SeverityNumber } from "@opentelemetry/api-logs";
+import { type Attributes, context, logs, SeverityNumber, type Span, SpanKind, trace } from "@opentelemetry/api";
 import { summarizeTestCases, type TestCase } from "../test-results";
 import { conclusionToAttributes, markError, reportConclusion, testConclusion } from "./conclusion";
 import { type AttributeNames, legacy, taskIdentity } from "./run-context";

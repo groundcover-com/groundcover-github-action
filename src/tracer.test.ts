@@ -1,3 +1,4 @@
+import type * as OtelApi from "@opentelemetry/api";
 import { trace as traceApi } from "@opentelemetry/api";
 import { afterAll, afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
@@ -197,7 +198,8 @@ describe("tracer", () => {
     jest.unstable_mockModule("@opentelemetry/exporter-logs-otlp-grpc", () => ({
       OTLPLogExporter: grpcConstructor,
     }));
-    jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
+    jest.unstable_mockModule("@opentelemetry/api", () => ({
+      ...jest.requireActual<typeof OtelApi>("@opentelemetry/api"),
       logs: { setGlobalLoggerProvider },
       SeverityNumber: {},
     }));
@@ -261,7 +263,8 @@ describe("tracer", () => {
     jest.unstable_mockModule("@opentelemetry/exporter-logs-otlp-grpc", () => ({
       OTLPLogExporter: grpcConstructor,
     }));
-    jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
+    jest.unstable_mockModule("@opentelemetry/api", () => ({
+      ...jest.requireActual<typeof OtelApi>("@opentelemetry/api"),
       logs: { setGlobalLoggerProvider },
       SeverityNumber: {},
     }));
@@ -318,7 +321,8 @@ describe("tracer", () => {
     jest.unstable_mockModule("@opentelemetry/exporter-logs-otlp-grpc", () => ({
       OTLPLogExporter: grpcConstructor,
     }));
-    jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
+    jest.unstable_mockModule("@opentelemetry/api", () => ({
+      ...jest.requireActual<typeof OtelApi>("@opentelemetry/api"),
       logs: { setGlobalLoggerProvider },
       SeverityNumber: {},
     }));

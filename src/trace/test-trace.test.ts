@@ -1,22 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
-import { type Context, context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import { type Context, context, SpanKind, SpanStatusCode, trace, logs, type LoggerProvider } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import {
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  type ReadableSpan,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import { TracerProvider, InMemorySpanExporter, type ReadableSpan, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import type { TestCase } from "../test-results";
 import { aJobContext, aJobName, aPackageName, aTestCase, aTestName } from "../__fixtures__/builders";
 
 const emit = jest.fn<(record: Record<string, unknown>) => void>();
 const getLogger = jest.fn(() => ({ emit }));
-const SeverityNumber = { INFO: 9, WARN: 13, ERROR: 17 };
-jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
-  logs: { getLogger },
-  SeverityNumber,
-}));
+logs.disable();
+logs.setGlobalLoggerProvider({ getLogger } as unknown as LoggerProvider);
 
 const { traceTestReports } = await import("./test-trace.js");
 
@@ -35,8 +27,8 @@ describe("traceTestCases", () => {
     const contextManager = new AsyncLocalStorageContextManager();
     contextManager.enable();
     context.setGlobalContextManager(contextManager);
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter: exporter })],
     });
     trace.setGlobalTracerProvider(provider);
   });

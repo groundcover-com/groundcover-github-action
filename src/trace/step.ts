@@ -1,7 +1,6 @@
 import * as core from "@actions/core";
 import type { components } from "@octokit/openapi-types";
-import { type Attributes, context, SpanKind, trace } from "@opentelemetry/api";
-import { logs } from "@opentelemetry/api-logs";
+import { type Attributes, context, logs, SpanKind, trace } from "@opentelemetry/api";
 import { type ParsedLogLine, mergeLogLines } from "./job";
 import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
 import { type AttributeNames, legacy, taskIdentity } from "./run-context";

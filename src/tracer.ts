@@ -1,7 +1,15 @@
 import * as core from "@actions/core";
 import { credentials, Metadata } from "@grpc/grpc-js";
-import { type Attributes, type Context, context, diag, DiagLogLevel, ROOT_CONTEXT, trace } from "@opentelemetry/api";
-import { logs } from "@opentelemetry/api-logs";
+import {
+  type Attributes,
+  type Context,
+  context,
+  diag,
+  DiagLogLevel,
+  logs,
+  ROOT_CONTEXT,
+  trace,
+} from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { OTLPLogExporter as GrpcOTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-grpc";
@@ -11,12 +19,12 @@ import { OTLPTraceExporter as ProtoOTLPTraceExporter } from "@opentelemetry/expo
 import { defaultResource, resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchLogRecordProcessor, type LogRecordExporter, LoggerProvider } from "@opentelemetry/sdk-logs";
 import {
-  BasicTracerProvider,
+  TracerProvider,
   BatchSpanProcessor,
   ConsoleSpanExporter,
   type IdGenerator,
   type SpanExporter,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 
 const OTEL_CONSOLE_ONLY = process.env["OTEL_CONSOLE_ONLY"] === "true";
 const OTEL_ID_SEED = Number.parseInt(process.env["OTEL_ID_SEED"] ?? "0", 10);
@@ -135,7 +143,7 @@ function enableDiagLogging(): void {
   );
 }
 
-function createTracerProvider(endpoint: string, headers: string, attributes: Attributes): BasicTracerProvider {
+function createTracerProvider(endpoint: string, headers: string, attributes: Attributes): TracerProvider {
   enableDiagLogging();
   const contextManager = new AsyncLocalStorageContextManager();
   contextManager.enable();
@@ -165,13 +173,13 @@ function createTracerProvider(endpoint: string, headers: string, attributes: Att
 
   const resource = defaultResource().merge(resourceFromAttributes(attributes));
 
-  const provider = new BasicTracerProvider({
+  const provider = new TracerProvider({
     resource,
     // The whole run's spans are created in one synchronous burst before the
     // final flush; the default queue (2048) silently drops everything past it
     // on runs with thousands of test-case spans. Bigger batches keep the
     // flush-time batch count under the exporter's concurrencyLimit above.
-    spanProcessors: [new BatchSpanProcessor(exporter, { maxQueueSize: MAX_QUEUE_SIZE, maxExportBatchSize: 2048 })],
+    spanProcessors: [new BatchSpanProcessor({ exporter, maxQueueSize: MAX_QUEUE_SIZE, maxExportBatchSize: 2048 })],
     ...(OTEL_ID_SEED ? { idGenerator: new DeterministicIdGenerator(OTEL_ID_SEED) } : {}),
   });
 
