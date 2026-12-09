@@ -48770,10 +48770,23 @@ async function listJobsForWorkflowRun(context, octokit, runId, attempt) {
         per_page: 100,
     });
 }
-async function getJobsAnnotations(context, octokit, jobIds) {
+/**
+ * A job that `if:` skipped has no annotations. A job cancelled before it got a
+ * runner can still have one that says why (a concurrency cancellation), so it
+ * is still asked for. A job whose annotations GitHub refuses loses only its
+ * own: the other jobs keep theirs.
+ */
+async function getJobsAnnotations(context, octokit, jobs) {
     const annotations = {};
-    for (const jobId of jobIds) {
-        annotations[jobId] = await listAnnotations(context, octokit, jobId);
+    for (const { id: jobId } of jobs.filter((job) => job.conclusion !== "skipped")) {
+        try {
+            annotations[jobId] = await listAnnotations(context, octokit, jobId);
+        }
+        catch (error) {
+            if (!(error instanceof RequestError))
+                throw error;
+            info(`Skipping annotations for job ${jobId}: ${error.message}`);
+        }
     }
     return annotations;
 }
@@ -48800,9 +48813,22 @@ async function listLabelsOnIssue(context, octokit, prNumber) {
         issue_number: prNumber,
     }, (response) => response.data.map((issue) => issue.name));
 }
-async function getJobsLogs(context, octokit, jobIds) {
+/**
+ * A job that `if:` turned off, or that no runner ever picked up (cancelled or
+ * failed to start before getting one, or still queued), has no log on GitHub:
+ * asking only fails. GitHub gives such a job no runner (`runner_id` null or 0,
+ * `runner_name` null or "") and no steps; a job with either of them is asked for.
+ */
+function neverRan(job) {
+    return job.conclusion === "skipped" || (!job.runner_id && !job.runner_name && !job.steps?.length);
+}
+async function getJobsLogs(context, octokit, jobs) {
     const logs = {};
-    for (const jobId of jobIds) {
+    const notStarted = jobs.filter(neverRan).map((job) => job.id);
+    if (notStarted.length > 0) {
+        info(`Not fetching logs for jobs that never ran: ${notStarted.join(", ")}`);
+    }
+    for (const { id: jobId } of jobs.filter((job) => !neverRan(job))) {
         try {
             logs[jobId] = await downloadJobLog(context, octokit, jobId);
         }
@@ -95206,7 +95232,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.0.1";
+var version = "5.0.2";
 
 function isOctokitError(err) {
     return err instanceof RequestError;
@@ -95253,11 +95279,10 @@ async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs
     info("Get jobs");
     const jobs = await listJobsForWorkflowRun(context$1, octokit, runId, attempt);
     info("Get job annotations");
-    const jobsId = jobs.map((job) => job.id);
     let jobAnnotations = {};
     let jobLogs = {};
     try {
-        jobAnnotations = await getJobsAnnotations(context$1, octokit, jobsId);
+        jobAnnotations = await getJobsAnnotations(context$1, octokit, jobs);
     }
     catch (error) {
         if (isOctokitError(error)) {
@@ -95270,7 +95295,7 @@ async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs
     if (exportLogs) {
         info("Get job logs");
         try {
-            jobLogs = await getJobsLogs(context$1, octokit, jobsId);
+            jobLogs = await getJobsLogs(context$1, octokit, jobs);
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
