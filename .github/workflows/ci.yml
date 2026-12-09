@@ -69,7 +69,7 @@ jobs:
       - name: Validate dist bundles Node platform code
         run: "! grep -q platform/browser dist/index.js"
       - name: Validate dist has no runtime package requires
-        run: '! grep -qF ''__require("@'' dist/index.js'
+        run: '! grep -qE ''(__require|require[$0-9]*)\("@'' dist/index.js'
 
   security:
     runs-on: ubuntu-latest
