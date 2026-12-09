@@ -1,5 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
-import { context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  context,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  logs,
+  type LoggerProvider,
+  SeverityNumber,
+} from "@opentelemetry/api";
 import {
   ATTR_CICD_PIPELINE_TASK_NAME,
   ATTR_CICD_PIPELINE_TASK_RUN_ID,
@@ -18,7 +26,7 @@ import {
   CICD_PIPELINE_TASK_TYPE_VALUE_TEST,
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_ERROR_TYPE } from "@opentelemetry/semantic-conventions";
-import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { TracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import type { components } from "@octokit/openapi-types";
 
 type Job = components["schemas"]["job"];
@@ -26,17 +34,10 @@ type Job = components["schemas"]["job"];
 const info = jest.fn<(message: string | number) => void>();
 const emit = jest.fn<(record: Record<string, unknown>) => void>();
 const getLogger = jest.fn(() => ({ emit }));
-const SeverityNumber = {
-  INFO: 9,
-  WARN: 13,
-  ERROR: 17,
-};
 
 jest.unstable_mockModule("@actions/core", () => ({ info }));
-jest.unstable_mockModule("@opentelemetry/api-logs", () => ({
-  logs: { getLogger },
-  SeverityNumber,
-}));
+logs.disable();
+logs.setGlobalLoggerProvider({ getLogger } as unknown as LoggerProvider);
 
 const { traceJob, parseGitHubLogLines, emitJobLogs, correlateLogsByStep, mergeLogLines } = await import("./job.js");
 
@@ -77,8 +78,8 @@ describe("traceJob", () => {
   const exporter = new InMemorySpanExporter();
 
   beforeAll(() => {
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter: exporter })],
     });
     trace.setGlobalTracerProvider(provider);
   });
@@ -287,7 +288,7 @@ describe("traceJob", () => {
       span.end();
     });
 
-    expect(getLogger).toHaveBeenCalledWith("otel-cicd-export-action");
+    expect(getLogger).toHaveBeenCalledWith("otel-cicd-export-action", undefined, undefined);
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith({
       timestamp: new Date("2024-01-01T00:00:00.0000000Z"),

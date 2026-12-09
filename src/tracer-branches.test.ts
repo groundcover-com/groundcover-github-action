@@ -1,3 +1,4 @@
+import type * as OtelCore from "@opentelemetry/core";
 import { ROOT_CONTEXT } from "@opentelemetry/api";
 import { describe, expect, it, jest } from "@jest/globals";
 
@@ -19,6 +20,7 @@ const extract = jest.fn(
 
 jest.unstable_mockModule("@actions/core", () => ({ warning }));
 jest.unstable_mockModule("@opentelemetry/core", () => ({
+  ...jest.requireActual<typeof OtelCore>("@opentelemetry/core"),
   W3CTraceContextPropagator: jest.fn(() => ({ extract })),
 }));
 

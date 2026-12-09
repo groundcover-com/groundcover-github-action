@@ -1,7 +1,6 @@
 import * as core from "@actions/core";
 import type { components } from "@octokit/openapi-types";
-import { type Attributes, context, SpanKind, trace } from "@opentelemetry/api";
-import { logs, SeverityNumber } from "@opentelemetry/api-logs";
+import { type Attributes, context, logs, SeverityNumber, SpanKind, trace } from "@opentelemetry/api";
 import {
   ATTR_CICD_PIPELINE_TASK_RUN_RESULT,
   ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL,
