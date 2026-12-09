@@ -2,6 +2,7 @@ import * as core from "@actions/core";
 import type { context } from "@actions/github";
 import type { GitHub } from "@actions/github/lib/utils";
 import type { components } from "@octokit/openapi-types";
+import { RequestError } from "@octokit/request-error";
 
 type Context = typeof context;
 type Octokit = InstanceType<typeof GitHub>;
@@ -42,15 +43,28 @@ async function listJobsForWorkflowRun(
   });
 }
 
+type JobSummary = Pick<components["schemas"]["job"], "id" | "conclusion" | "runner_id" | "runner_name" | "steps">;
+
+/**
+ * A job that `if:` skipped has no annotations. A job cancelled before it got a
+ * runner can still have one that says why (a concurrency cancellation), so it
+ * is still asked for. A job whose annotations GitHub refuses loses only its
+ * own: the other jobs keep theirs.
+ */
 async function getJobsAnnotations(
   context: Context,
   octokit: Octokit,
-  jobIds: number[],
+  jobs: JobSummary[],
 ): Promise<Record<number, components["schemas"]["check-annotation"][]>> {
   const annotations: Record<number, components["schemas"]["check-annotation"][]> = {};
 
-  for (const jobId of jobIds) {
-    annotations[jobId] = await listAnnotations(context, octokit, jobId);
+  for (const { id: jobId } of jobs.filter((job) => job.conclusion !== "skipped")) {
+    try {
+      annotations[jobId] = await listAnnotations(context, octokit, jobId);
+    } catch (error: unknown) {
+      if (!(error instanceof RequestError)) throw error;
+      core.info(`Skipping annotations for job ${jobId}: ${error.message}`);
+    }
   }
   return annotations;
 }
@@ -95,10 +109,25 @@ async function listLabelsOnIssue(context: Context, octokit: Octokit, prNumber: n
   );
 }
 
-async function getJobsLogs(context: Context, octokit: Octokit, jobIds: number[]): Promise<Record<number, string>> {
+/**
+ * A job that `if:` turned off, or that no runner ever picked up (cancelled or
+ * failed to start before getting one, or still queued), has no log on GitHub:
+ * asking only fails. GitHub gives such a job no runner (`runner_id` null or 0,
+ * `runner_name` null or "") and no steps; a job with either of them is asked for.
+ */
+function neverRan(job: JobSummary): boolean {
+  return job.conclusion === "skipped" || (!job.runner_id && !job.runner_name && !job.steps?.length);
+}
+
+async function getJobsLogs(context: Context, octokit: Octokit, jobs: JobSummary[]): Promise<Record<number, string>> {
   const logs: Record<number, string> = {};
 
-  for (const jobId of jobIds) {
+  const notStarted = jobs.filter(neverRan).map((job) => job.id);
+  if (notStarted.length > 0) {
+    core.info(`Not fetching logs for jobs that never ran: ${notStarted.join(", ")}`);
+  }
+
+  for (const { id: jobId } of jobs.filter((job) => !neverRan(job))) {
     try {
       logs[jobId] = await downloadJobLog(context, octokit, jobId);
     } catch (error: unknown) {
@@ -204,4 +233,5 @@ export {
   downloadArtifactZip,
   upsertPrTraceComment,
   type Octokit,
+  type JobSummary,
 };

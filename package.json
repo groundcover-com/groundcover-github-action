@@ -2,7 +2,7 @@
   "private": true,
   "name": "@groundcover-com/groundcover-github-action",
   "type": "module",
-  "version": "5.0.1",
+  "version": "5.0.3",
   "description": "Export GitHub Actions workflow runs as OpenTelemetry traces to groundcover",
   "scripts": {
     "lint": "eslint src/",

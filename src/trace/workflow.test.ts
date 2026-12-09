@@ -187,6 +187,46 @@ describe("traceWorkflowRun", () => {
     expect(endMs).toBe(new Date("2024-01-01T00:00:10Z").getTime());
   });
 
+  describe("a re-run of failed jobs", () => {
+    // The re-run starts two days after attempt 1; the job that passed in attempt 1 is carried
+    // over with attempt 1's times.
+    const rerun = makeWorkflowRun({
+      run_attempt: 2,
+      created_at: "2024-01-01T00:00:00Z",
+      run_started_at: "2024-01-03T00:00:00Z",
+      updated_at: "2024-01-03T00:10:00Z",
+    });
+    const carriedOver = makeJob({ id: 1, name: "passed", started_at: "2024-01-01T00:00:20Z" });
+    const queuedFor = (spans: ReturnType<typeof exporter.getFinishedSpans>): number[] | undefined => {
+      const span = spans.find((s) => s.name === "Queued");
+      return span && [span.startTime, span.endTime].map(([s, ns]) => s * 1000 + ns / 1_000_000);
+    };
+
+    it("queues from the re-run to the first job it ran, not to a job carried over", () => {
+      const rerunJob = makeJob({ id: 2, name: "failed", started_at: "2024-01-03T00:00:30Z" });
+
+      traceWorkflowRun(rerun, [carriedOver, rerunJob], {}, {});
+
+      expect(queuedFor(exporter.getFinishedSpans())).toEqual([
+        new Date("2024-01-03T00:00:00Z").getTime(),
+        new Date("2024-01-03T00:00:30Z").getTime(),
+      ]);
+    });
+
+    it("exports a carried-over job with its own times from the earlier attempt", () => {
+      traceWorkflowRun(rerun, [carriedOver], {}, {});
+
+      const span = exporter.getFinishedSpans().find((s) => s.name === "passed");
+      expect(span && span.startTime[0] * 1000).toBe(new Date("2024-01-01T00:00:20Z").getTime());
+    });
+
+    it("exports no Queued span, rather than one that ends before it starts, when every job started earlier", () => {
+      traceWorkflowRun(rerun, [carriedOver], {}, {});
+
+      expect(queuedFor(exporter.getFinishedSpans())).toBeUndefined();
+    });
+  });
+
   it("processes all jobs as child spans", () => {
     const jobs = [makeJob({ id: 1, name: "build" }), makeJob({ id: 2, name: "test" })];
 

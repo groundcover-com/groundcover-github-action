@@ -82,6 +82,7 @@ const SPAN_SCHEMA: Record<string, string[]> = {
     "error.type",
     "cicd.pipeline.run.origin",
     "cicd.pipeline.run.number",
+    "cicd.pipeline.run.created_at",
     "cicd.pipeline.run.actor",
     "cicd.pipeline.run.triggering_actor",
     "cicd.pipeline.file",
@@ -308,6 +309,19 @@ describe("CI attribute names", () => {
         "cicd.change.labels": labels,
       });
     });
+
+    it.each<AttributeNames>(["canonical", "both"])(
+      "says when the run's first attempt was created, which a re-run's start is not (%s)",
+      (attributeNames) => {
+        const createdAt = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
+        const rerunAt = new Date(Date.now() - 3600 * 1000).toISOString();
+        const run = aWorkflowRun({ run_attempt: 2, created_at: createdAt, run_started_at: rerunAt });
+
+        const { run: span } = exportRun(attributeNames, { run });
+
+        expect(span.attributes["cicd.pipeline.run.created_at"]).toBe(createdAt);
+      },
+    );
 
     it("links the run to its own attempt on GitHub, which a re-run's bare run URL does not", () => {
       const run = aWorkflowRun({ run_attempt: 2 });

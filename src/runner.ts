@@ -102,11 +102,10 @@ async function fetchGithubDetails(
   const jobs = await listJobsForWorkflowRun(context, octokit, runId, attempt);
 
   core.info("Get job annotations");
-  const jobsId = jobs.map((job) => job.id);
   let jobAnnotations: Record<number, Awaited<ReturnType<typeof getJobsAnnotations>>[number]> = {};
   let jobLogs: Record<number, string> = {};
   try {
-    jobAnnotations = await getJobsAnnotations(context, octokit, jobsId);
+    jobAnnotations = await getJobsAnnotations(context, octokit, jobs);
   } catch (error: unknown) {
     if (isOctokitError(error)) {
       core.info(`Failed to get job annotations: ${error.message}`);
@@ -118,7 +117,7 @@ async function fetchGithubDetails(
   if (exportLogs) {
     core.info("Get job logs");
     try {
-      jobLogs = await getJobsLogs(context, octokit, jobsId);
+      jobLogs = await getJobsLogs(context, octokit, jobs);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       core.info(`Failed to get job logs: ${message}`);

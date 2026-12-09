@@ -69,10 +69,12 @@ function traceWorkflowRun(
     markError(rootSpan, conclusion);
 
     if (jobs.length > 0) {
-      // "Queued" span represents the time between the workflow started and the earliest job pickup
+      // "Queued" runs from the run's start to the first job a runner picked up after it. A re-run
+      // of failed jobs starts at the re-run, but the jobs it carries over from earlier attempts
+      // keep their own, earlier times: counting them would end the queue before it started.
       const earliestStart = jobs.reduce((min, j) => {
         const t = j.started_at ? new Date(j.started_at).getTime() : NaN;
-        return t < min ? t : min;
+        return t >= startTime.getTime() && t < min ? t : min;
       }, Infinity);
       if (Number.isFinite(earliestStart)) {
         const queuedSpan = tracer.startSpan(
@@ -141,6 +143,9 @@ function workflowRunToAttributes(
     [ATTR_CICD_PIPELINE_RUN_STATE]: toPipelineState(workflowRun.status),
     "cicd.pipeline.run.origin": "ci",
     "cicd.pipeline.run.number": workflowRun.run_number,
+    // When the run's first attempt was created. A re-run starts later, but no span of the run
+    // starts before this: the jobs it carries over from earlier attempts keep their times.
+    "cicd.pipeline.run.created_at": workflowRun.created_at,
     "cicd.pipeline.run.actor": workflowRun.actor?.login,
     "cicd.pipeline.run.triggering_actor": workflowRun.triggering_actor?.login,
     "cicd.pipeline.file": workflowRun.path,
