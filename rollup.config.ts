@@ -14,7 +14,9 @@ const config = {
   },
   plugins: [
     typescript(),
-    nodeResolve({ preferBuiltins: true }),
+    // OTel 3.x picks its platform code via package "imports" (#platform); without the
+    // node condition rollup bundles the browser fetch exporters and webjs resource.
+    nodeResolve({ preferBuiltins: true, exportConditions: ["node"] }),
     commonjs({
       transformMixedEsModules: true,
     }),

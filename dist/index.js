@@ -7,22 +7,24 @@ import * as path$2 from 'path';
 import path__default from 'path';
 import http from 'http';
 import https from 'https';
-import require$$0$3 from 'net';
+import require$$0$4 from 'net';
 import require$$1$1 from 'tls';
-import require$$0$1, { EventEmitter } from 'events';
+import require$$0$2, { EventEmitter } from 'events';
 import 'assert';
-import require$$0 from 'util';
+import require$$0$1, { inspect } from 'util';
 import { createRequire } from 'node:module';
 import require$$5$1 from 'string_decoder';
 import 'child_process';
 import 'timers';
-import require$$0$2 from 'stream';
+import require$$0$3, { Readable } from 'stream';
 import { readFile } from 'node:fs/promises';
-import require$$1$2 from 'process';
-import require$$0$4 from 'zlib';
+import { createRequire as createRequire$1 } from 'module';
+import process$1 from 'process';
+import * as require$$0 from 'zlib';
+import require$$0__default from 'zlib';
 import require$$0$5 from 'http2';
 import require$$6$1, { URL as URL$1 } from 'url';
-import require$$1$3 from 'dns';
+import require$$1$2 from 'dns';
 import { AsyncLocalStorage } from 'async_hooks';
 
 function _mergeNamespaces(n, m) {
@@ -236,8 +238,8 @@ function requireTunnel$1 () {
 	var tls = require$$1$1;
 	var http$1 = http;
 	var https$1 = https;
-	var events = require$$0$1;
-	var util = require$$0;
+	var events = require$$0$2;
+	var util = require$$0$1;
 
 
 	tunnel$1.httpOverHttp = httpOverHttp;
@@ -510,14 +512,14 @@ requireTunnel();
 
 var undici = {};
 
+const require$j = createRequire(import.meta.url);
+function __require$i() { return require$j("node:assert"); }
+
 const require$i = createRequire(import.meta.url);
-function __require$i() { return require$i("node:assert"); }
+function __require$h() { return require$i("node:net"); }
 
 const require$h = createRequire(import.meta.url);
-function __require$h() { return require$h("node:net"); }
-
-const require$g = createRequire(import.meta.url);
-function __require$g() { return require$g("node:http"); }
+function __require$g() { return require$h("node:http"); }
 
 var symbols$4;
 var hasRequiredSymbols$4;
@@ -595,20 +597,20 @@ function requireSymbols$4 () {
 	return symbols$4;
 }
 
+const require$g = createRequire(import.meta.url);
+function __require$f() { return require$g("node:stream"); }
+
 const require$f = createRequire(import.meta.url);
-function __require$f() { return require$f("node:stream"); }
+function __require$e() { return require$f("node:buffer"); }
 
 const require$e = createRequire(import.meta.url);
-function __require$e() { return require$e("node:buffer"); }
+function __require$d() { return require$e("node:util"); }
 
 const require$d = createRequire(import.meta.url);
-function __require$d() { return require$d("node:util"); }
+function __require$c() { return require$d("node:querystring"); }
 
 const require$c = createRequire(import.meta.url);
-function __require$c() { return require$c("node:querystring"); }
-
-const require$b = createRequire(import.meta.url);
-function __require$b() { return require$b("node:events"); }
+function __require$b() { return require$c("node:events"); }
 
 var errors;
 var hasRequiredErrors;
@@ -2056,8 +2058,8 @@ function requireUtil$9 () {
 	return util$9;
 }
 
-const require$a = createRequire(import.meta.url);
-function __require$a() { return require$a("node:diagnostics_channel"); }
+const require$b = createRequire(import.meta.url);
+function __require$a() { return require$b("node:diagnostics_channel"); }
 
 var diagnostics;
 var hasRequiredDiagnostics;
@@ -3479,8 +3481,8 @@ function requireTimers () {
 	return timers;
 }
 
-const require$9 = createRequire(import.meta.url);
-function __require$9() { return require$9("node:tls"); }
+const require$a = createRequire(import.meta.url);
+function __require$9() { return require$a("node:tls"); }
 
 var connect;
 var hasRequiredConnect;
@@ -4063,8 +4065,8 @@ function requireLlhttp_simdWasm () {
 	return llhttp_simdWasm;
 }
 
-const require$8 = createRequire(import.meta.url);
-function __require$8() { return require$8("node:zlib"); }
+const require$9 = createRequire(import.meta.url);
+function __require$8() { return require$9("node:zlib"); }
 
 var constants$6;
 var hasRequiredConstants$6;
@@ -4998,14 +5000,14 @@ function requireDataUrl () {
 	return dataUrl;
 }
 
+const require$8 = createRequire(import.meta.url);
+function __require$7() { return require$8("node:perf_hooks"); }
+
 const require$7 = createRequire(import.meta.url);
-function __require$7() { return require$7("node:perf_hooks"); }
+function __require$6() { return require$7("node:util/types"); }
 
 const require$6 = createRequire(import.meta.url);
-function __require$6() { return require$6("node:util/types"); }
-
-const require$5 = createRequire(import.meta.url);
-function __require$5() { return require$5("node:worker_threads"); }
+function __require$5() { return require$6("node:worker_threads"); }
 
 var webidl_1;
 var hasRequiredWebidl;
@@ -12820,8 +12822,8 @@ function requireAgent () {
 	return agent;
 }
 
-const require$4 = createRequire(import.meta.url);
-function __require$4() { return require$4("node:url"); }
+const require$5 = createRequire(import.meta.url);
+function __require$4() { return require$5("node:url"); }
 
 var proxyAgent;
 var hasRequiredProxyAgent;
@@ -14258,8 +14260,8 @@ function requireUtil$7 () {
 	return util$7;
 }
 
-const require$3 = createRequire(import.meta.url);
-function __require$3() { return require$3("node:async_hooks"); }
+const require$4 = createRequire(import.meta.url);
+function __require$3() { return require$4("node:async_hooks"); }
 
 var hasRequiredApiRequest;
 
@@ -16110,8 +16112,8 @@ function requirePluralizer () {
 	return pluralizer;
 }
 
-const require$2 = createRequire(import.meta.url);
-function __require$2() { return require$2("node:console"); }
+const require$3 = createRequire(import.meta.url);
+function __require$2() { return require$3("node:console"); }
 
 var pendingInterceptorsFormatter;
 var hasRequiredPendingInterceptorsFormatter;
@@ -16614,8 +16616,8 @@ function requireDump () {
 	return dump;
 }
 
-const require$1 = createRequire(import.meta.url);
-function __require$1() { return require$1("node:dns"); }
+const require$2 = createRequire(import.meta.url);
+function __require$1() { return require$2("node:dns"); }
 
 var dns;
 var hasRequiredDns;
@@ -34322,9 +34324,9 @@ const ATTR_SERVICE_VERSION = 'service.version';
  */
 const ATTR_TELEMETRY_SDK_LANGUAGE = 'telemetry.sdk.language';
 /**
- * Enum value "webjs" for attribute {@link ATTR_TELEMETRY_SDK_LANGUAGE}.
+ * Enum value "nodejs" for attribute {@link ATTR_TELEMETRY_SDK_LANGUAGE}.
  */
-const TELEMETRY_SDK_LANGUAGE_VALUE_WEBJS = "webjs";
+const TELEMETRY_SDK_LANGUAGE_VALUE_NODEJS = "nodejs";
 /**
  * The name of the telemetry SDK as defined above.
  *
@@ -35517,7 +35519,7 @@ function requireFillRange () {
 	if (hasRequiredFillRange) return fillRange;
 	hasRequiredFillRange = 1;
 
-	const util = require$$0;
+	const util = require$$0$1;
 	const toRegexRange = requireToRegexRange();
 
 	const isObject = val => val !== null && typeof val === 'object' && !Array.isArray(val);
@@ -38964,7 +38966,7 @@ function requireMicromatch () {
 	if (hasRequiredMicromatch) return micromatch_1;
 	hasRequiredMicromatch = 1;
 
-	const util = require$$0;
+	const util = require$$0$1;
 	const braces = requireBraces();
 	const picomatch = requirePicomatch();
 	const utils = requireUtils$2();
@@ -39667,7 +39669,7 @@ function requireMerge2 () {
 	 * Copyright (c) 2014-2020 Teambition
 	 * Licensed under the MIT license.
 	 */
-	const Stream = require$$0$2;
+	const Stream = require$$0$3;
 	const PassThrough = Stream.PassThrough;
 	const slice = Array.prototype.slice;
 
@@ -41074,7 +41076,7 @@ function requireAsync$3 () {
 	if (hasRequiredAsync$3) return async$2;
 	hasRequiredAsync$3 = 1;
 	Object.defineProperty(async$2, "__esModule", { value: true });
-	const events_1 = require$$0$1;
+	const events_1 = require$$0$2;
 	const fsScandir = requireOut$2();
 	const fastq = requireQueue();
 	const common = requireCommon$1();
@@ -41217,7 +41219,7 @@ function requireStream$2 () {
 	if (hasRequiredStream$2) return stream$2;
 	hasRequiredStream$2 = 1;
 	Object.defineProperty(stream$2, "__esModule", { value: true });
-	const stream_1 = require$$0$2;
+	const stream_1 = require$$0$3;
 	const async_1 = requireAsync$3();
 	class StreamProvider {
 	    constructor(_root, _settings) {
@@ -41469,7 +41471,7 @@ function requireStream$1 () {
 	if (hasRequiredStream$1) return stream$1;
 	hasRequiredStream$1 = 1;
 	Object.defineProperty(stream$1, "__esModule", { value: true });
-	const stream_1 = require$$0$2;
+	const stream_1 = require$$0$3;
 	const fsStat = requireOut$3();
 	const fsWalk = requireOut$1();
 	const reader_1 = requireReader$1();
@@ -41987,7 +41989,7 @@ function requireStream () {
 	if (hasRequiredStream) return stream;
 	hasRequiredStream = 1;
 	Object.defineProperty(stream, "__esModule", { value: true });
-	const stream_1 = require$$0$2;
+	const stream_1 = require$$0$3;
 	const stream_2 = requireStream$1();
 	const provider_1 = requireProvider();
 	class ProviderStream extends provider_1.default {
@@ -48272,6 +48274,7 @@ async function findTestResultsSummary(input) {
     return summary;
 }
 
+var require$1 = createRequire$1('/');
 // DEFLATE is a complex format; to read this code, you should probably check the RFC first:
 // https://tools.ietf.org/html/rfc1951
 // You may also wish to take a look at the guide I made about this program:
@@ -48281,6 +48284,15 @@ async function findTestResultsSummary(input) {
 // However, the vast majority of the codebase has diverged from UZIP.js to increase performance and reduce bundle size.
 // Sometimes 0 will appear where -1 would be more appropriate. This is because using a uint
 // is better for memory in most engines (I *think*).
+var _a;
+// Mediocre shim
+var Worker;
+var isMarkedAsUntransferable;
+try {
+    (_a = require$1('worker_threads'), Worker = _a.Worker, isMarkedAsUntransferable = _a.isMarkedAsUntransferable);
+}
+catch (e) {
+}
 
 // aliases for shorter compressed code (most minifers don't do this)
 var u8 = Uint8Array, u16 = Uint16Array, i32 = Int32Array;
@@ -48308,7 +48320,7 @@ var freb = function (eb, start) {
 var _a = freb(fleb, 2), fl = _a.b, revfl = _a.r;
 // we can ignore the fact that the other numbers are wrong; they never happen anyway
 fl[28] = 258, revfl[258] = 28;
-var _b = freb(fdeb, 0), fd = _b.b;
+var _b = freb(fdeb, 0), fd = _b.b; _b.r;
 // map of value to reverse (assuming 16 bits)
 var rev = new u16(32768);
 for (var i = 0; i < 32768; ++i) {
@@ -51345,7 +51357,7 @@ function requireLogging () {
 		exports.trace = trace;
 		exports.isTracerEnabled = isTracerEnabled;
 		const constants_1 = requireConstants();
-		const process_1 = require$$1$2;
+		const process_1 = process$1;
 		const clientVersion = require$$12.version;
 		const DEFAULT_LOGGER = {
 		    error: (message, ...optionalParams) => {
@@ -54216,7 +54228,7 @@ function requireSubchannelAddress () {
 	subchannelAddress.endpointEqual = endpointEqual;
 	subchannelAddress.endpointToString = endpointToString;
 	subchannelAddress.endpointHasAddress = endpointHasAddress;
-	const net_1 = require$$0$3;
+	const net_1 = require$$0$4;
 	function isTcpSubchannelAddress(address) {
 	    return 'port' in address;
 	}
@@ -55446,8 +55458,8 @@ function requireCall () {
 	Object.defineProperty(call, "__esModule", { value: true });
 	call.ClientDuplexStreamImpl = call.ClientWritableStreamImpl = call.ClientReadableStreamImpl = call.ClientUnaryCallImpl = void 0;
 	call.callErrorFromStatus = callErrorFromStatus;
-	const events_1 = require$$0$1;
-	const stream_1 = require$$0$2;
+	const events_1 = require$$0$2;
+	const stream_1 = require$$0$3;
 	const constants_1 = requireConstants();
 	/**
 	 * Construct a ServiceError from a StatusObject. This function exists primarily
@@ -72454,7 +72466,7 @@ function requireChannelz () {
 	channelz.getChannelzHandlers = getChannelzHandlers;
 	channelz.getChannelzServiceDefinition = getChannelzServiceDefinition;
 	channelz.setup = setup;
-	const net_1 = require$$0$3;
+	const net_1 = require$$0$4;
 	const ordered_map_1 = require$$1;
 	const connectivity_state_1 = requireConnectivityState();
 	const constants_1 = requireConstants();
@@ -73174,7 +73186,7 @@ function requireCompressionFilter () {
 	 */
 	Object.defineProperty(compressionFilter, "__esModule", { value: true });
 	compressionFilter.CompressionFilterFactory = compressionFilter.CompressionFilter = void 0;
-	const zlib = require$$0$4;
+	const zlib = require$$0__default;
 	const compression_algorithms_1 = requireCompressionAlgorithms();
 	const constants_1 = requireConstants();
 	const filter_1 = requireFilter();
@@ -74453,7 +74465,7 @@ function requireResolverDns () {
 		exports.DEFAULT_PORT = void 0;
 		exports.setup = setup;
 		const resolver_1 = requireResolver();
-		const dns_1 = require$$1$3;
+		const dns_1 = require$$1$2;
 		const service_config_1 = requireServiceConfig();
 		const constants_1 = requireConstants();
 		const call_interface_1 = requireCallInterface();
@@ -74461,7 +74473,7 @@ function requireResolverDns () {
 		const logging = requireLogging();
 		const constants_2 = requireConstants();
 		const uri_parser_1 = requireUriParser();
-		const net_1 = require$$0$3;
+		const net_1 = require$$0$4;
 		const backoff_timeout_1 = requireBackoffTimeout();
 		const environment_1 = requireEnvironment();
 		const TRACER_NAME = 'dns_resolver';
@@ -74827,7 +74839,7 @@ function requireHttp_proxy () {
 	http_proxy.getProxiedConnection = getProxiedConnection;
 	const logging_1 = requireLogging();
 	const constants_1 = requireConstants();
-	const net_1 = require$$0$3;
+	const net_1 = require$$0$4;
 	const http$1 = http;
 	const logging = requireLogging();
 	const subchannel_address_1 = requireSubchannelAddress();
@@ -75837,7 +75849,7 @@ function requireTransport () {
 	const resolver_1 = requireResolver();
 	const subchannel_address_1 = requireSubchannelAddress();
 	const uri_parser_1 = requireUriParser();
-	const net = require$$0$3;
+	const net = require$$0$4;
 	const subchannel_call_1 = requireSubchannelCall();
 	const call_number_1 = requireCallNumber();
 	const TRACER_NAME = 'transport';
@@ -79017,8 +79029,8 @@ function requireServerCall () {
 	Object.defineProperty(serverCall, "__esModule", { value: true });
 	serverCall.ServerDuplexStreamImpl = serverCall.ServerWritableStreamImpl = serverCall.ServerReadableStreamImpl = serverCall.ServerUnaryCallImpl = void 0;
 	serverCall.serverErrorToStatus = serverErrorToStatus;
-	const events_1 = require$$0$1;
-	const stream_1 = require$$0$2;
+	const events_1 = require$$0$2;
+	const stream_1 = require$$0$3;
 	const constants_1 = requireConstants();
 	const metadata_1 = requireMetadata();
 	function serverErrorToStatus(error, overrideTrailers) {
@@ -79993,7 +80005,7 @@ function requireServerInterceptors () {
 	const constants_1 = requireConstants();
 	const http2 = require$$0$5;
 	const error_1 = requireError();
-	const zlib = require$$0$4;
+	const zlib = require$$0__default;
 	const stream_decoder_1 = requireStreamDecoder();
 	const logging = requireLogging();
 	const tls_1 = require$$1$1;
@@ -80867,7 +80879,7 @@ function requireServer () {
 	Object.defineProperty(server, "__esModule", { value: true });
 	server.Server = void 0;
 	const http2 = require$$0$5;
-	const util = require$$0;
+	const util = require$$0$1;
 	const constants_1 = requireConstants();
 	const server_call_1 = requireServerCall();
 	const server_credentials_1 = requireServerCredentials();
@@ -82580,7 +82592,7 @@ function requireLoadBalancerPickFirst () {
 	const logging = requireLogging();
 	const constants_1 = requireConstants();
 	const subchannel_address_2 = requireSubchannelAddress();
-	const net_1 = require$$0$3;
+	const net_1 = require$$0$4;
 	const call_interface_1 = requireCallInterface();
 	const TRACER_NAME = 'pick_first';
 	function trace(text) {
@@ -83097,7 +83109,7 @@ function requireCertificateProvider () {
 	const fs = fs__default;
 	const logging = requireLogging();
 	const constants_1 = requireConstants();
-	const util_1 = require$$0;
+	const util_1 = require$$0$1;
 	const TRACER_NAME = 'certificate_provider';
 	function trace(text) {
 	    logging.trace(constants_1.LogVerbosity.DEBUG, TRACER_NAME, text);
@@ -83370,7 +83382,7 @@ function requireResolverIp () {
 	 */
 	Object.defineProperty(resolverIp, "__esModule", { value: true });
 	resolverIp.setup = setup;
-	const net_1 = require$$0$3;
+	const net_1 = require$$0$4;
 	const call_interface_1 = requireCallInterface();
 	const constants_1 = requireConstants();
 	const metadata_1 = requireMetadata();
@@ -85845,9 +85857,37 @@ var BindOnceFuture = class {
 	}
 };
 
-// src/platform/browser/environment.ts
-function getStringFromEnv(_) {}
-function getNumberFromEnv(_) {}
+// src/platform/node/environment.ts
+/**
+* Retrieves a number from an environment variable.
+* - Returns `undefined` if the environment variable is empty, unset, contains only whitespace, or is not a number.
+* - Returns a number in all other cases.
+*
+* @param {string} key - The name of the environment variable to retrieve.
+* @returns {number | undefined} - The number value or `undefined`.
+*/
+function getNumberFromEnv(key) {
+	const raw = process.env[key];
+	if (raw == null || raw.trim() === "") return;
+	const value = Number(raw);
+	if (isNaN(value)) {
+		diag.warn(`Unknown value ${inspect(raw)} for ${key}, expected a number, using defaults`);
+		return;
+	}
+	return value;
+}
+/**
+* Retrieves a string from an environment variable.
+* - Returns `undefined` if the environment variable is empty, unset, or contains only whitespace.
+*
+* @param {string} key - The name of the environment variable to retrieve.
+* @returns {string | undefined} - The string value or `undefined`.
+*/
+function getStringFromEnv(key) {
+	const raw = process.env[key];
+	if (raw == null || raw.trim() === "") return;
+	return raw;
+}
 
 // src/version.ts
 const VERSION$4 = "3.1.2";
@@ -85862,12 +85902,12 @@ const VERSION$4 = "3.1.2";
 */
 const ATTR_PROCESS_RUNTIME_NAME = "process.runtime.name";
 
-// src/platform/browser/sdk-info.ts
+// src/platform/node/sdk-info.ts
 /** Constants describing the SDK in use */
 const SDK_INFO = {
 	[ATTR_TELEMETRY_SDK_NAME]: "opentelemetry",
-	[ATTR_PROCESS_RUNTIME_NAME]: "browser",
-	[ATTR_TELEMETRY_SDK_LANGUAGE]: TELEMETRY_SDK_LANGUAGE_VALUE_WEBJS,
+	[ATTR_PROCESS_RUNTIME_NAME]: "node",
+	[ATTR_TELEMETRY_SDK_LANGUAGE]: TELEMETRY_SDK_LANGUAGE_VALUE_NODEJS,
 	[ATTR_TELEMETRY_SDK_VERSION]: VERSION$4
 };
 
@@ -85918,10 +85958,10 @@ async function createServiceClientConstructor(path, name) {
 const VERSION$3 = "0.302.0";
 
 // src/grpc-exporter-transport.ts
-const DEFAULT_USER_AGENT = `OTel-OTLP-Exporter-JavaScript/${VERSION$3}`;
+const DEFAULT_USER_AGENT$1 = `OTel-OTLP-Exporter-JavaScript/${VERSION$3}`;
 function createUserAgent(userAgent) {
-	if (userAgent) return `${userAgent} ${DEFAULT_USER_AGENT}`;
-	return DEFAULT_USER_AGENT;
+	if (userAgent) return `${userAgent} ${DEFAULT_USER_AGENT$1}`;
+	return DEFAULT_USER_AGENT$1;
 }
 const GRPC_COMPRESSION_NONE = 0;
 const GRPC_COMPRESSION_GZIP = 2;
@@ -86498,6 +86538,62 @@ function getHttpConfigurationDefaults(requiredHeaders, signalResourcePath) {
 	};
 }
 
+// src/platform/node/configuration/otlp-node-http-configuration.ts
+function getEnvProxyAgentOptions() {
+	if (!process.env.HTTP_PROXY && !process.env.http_proxy && !process.env.HTTPS_PROXY && !process.env.https_proxy) return;
+	return { proxyEnv: {
+		HTTP_PROXY: process.env.HTTP_PROXY,
+		HTTPS_PROXY: process.env.HTTPS_PROXY,
+		NO_PROXY: process.env.NO_PROXY,
+		http_proxy: process.env.http_proxy,
+		https_proxy: process.env.https_proxy,
+		no_proxy: process.env.no_proxy
+	} };
+}
+function httpAgentFactoryFromOptions(options) {
+	/**
+	* Node's native `proxyEnv` agent option is available from Node.js 22.21.0
+	* and 24.5.0. Earlier supported Node.js versions keep the option in the
+	* agent configuration but do not apply environment proxies to requests.
+	* Applications that need proxying on those versions should provide an
+	* agent factory with an explicit proxy implementation.
+	*/
+	return async (protocol) => {
+		const isInsecure = protocol === "http:";
+		const { Agent } = await (isInsecure ? import('http') : import('https'));
+		const envProxyAgentOptions = getEnvProxyAgentOptions();
+		if (isInsecure) {
+			const { ca, cert, key, ...insecureOptions } = options;
+			return new Agent({
+				...envProxyAgentOptions,
+				...insecureOptions
+			});
+		}
+		return new Agent({
+			...envProxyAgentOptions,
+			...options
+		});
+	};
+}
+/**
+* @param userProvidedConfiguration  Configuration options provided by the user in code.
+* @param fallbackConfiguration Fallback to use when the {@link userProvidedConfiguration} does not specify an option.
+* @param defaultConfiguration The defaults as defined by the exporter specification
+*/
+function mergeOtlpNodeHttpConfigurationWithDefaults(userProvidedConfiguration, fallbackConfiguration, defaultConfiguration) {
+	return {
+		...mergeOtlpHttpConfigurationWithDefaults(userProvidedConfiguration, fallbackConfiguration, defaultConfiguration),
+		agentFactory: userProvidedConfiguration.agentFactory ?? fallbackConfiguration.agentFactory ?? defaultConfiguration.agentFactory,
+		userAgent: userProvidedConfiguration.userAgent
+	};
+}
+function getNodeHttpConfigurationDefaults(requiredHeaders, signalResourcePath) {
+	return {
+		...getHttpConfigurationDefaults(requiredHeaders, signalResourcePath),
+		agentFactory: httpAgentFactoryFromOptions({ keepAlive: true })
+	};
+}
+
 // src/is-export-retryable.ts
 function isExportHTTPErrorRetryable(statusCode) {
 	return statusCode === 429 || statusCode === 502 || statusCode === 503 || statusCode === 504;
@@ -86509,6 +86605,164 @@ function parseRetryAfterToMills(retryAfter) {
 	const delay = new Date(retryAfter).getTime() - Date.now();
 	if (delay >= 0) return delay;
 	return 0;
+}
+
+// src/platform/node/transport/http-transport-utils.ts
+const DEFAULT_USER_AGENT = `OTel-OTLP-Exporter-JavaScript/${VERSION$2}`;
+/**
+* Maximum response body size (4 MB) that the HTTP transport will read.
+* If the server sends more data the connection is destroyed and the export
+* is treated as a non-retryable error regardless of status code.
+*/
+const MAX_RESPONSE_BODY_SIZE = 4194304;
+/**
+* Sends data using http
+* @param request
+* @param url
+* @param headers
+* @param compression
+* @param userAgent
+* @param agent
+* @param data
+* @param timeoutMillis
+*/
+function sendWithHttp(request, url, headers, compression, userAgent, agent, data, timeoutMillis) {
+	return new Promise((resolve) => {
+		const parsedUrl = new URL(url);
+		if (userAgent) headers["User-Agent"] = `${userAgent} ${DEFAULT_USER_AGENT}`;
+		else headers["User-Agent"] = DEFAULT_USER_AGENT;
+		const req = request(parsedUrl, {
+			method: "POST",
+			headers,
+			agent
+		}, (res) => {
+			const responseData = [];
+			let responseSize = 0;
+			res.on("data", (chunk) => {
+				responseSize += chunk.length;
+				if (responseSize > 4194304) {
+					resolve({
+						status: "failure",
+						error: /* @__PURE__ */ new Error(`OTLP export response body exceeded size limit of ${MAX_RESPONSE_BODY_SIZE} bytes`)
+					});
+					res.destroy();
+					return;
+				}
+				responseData.push(chunk);
+			});
+			res.on("end", () => {
+				if (res.statusCode && res.statusCode <= 299) resolve({
+					status: "success",
+					data: Buffer.concat(responseData)
+				});
+				else if (res.statusCode && isExportHTTPErrorRetryable(res.statusCode)) resolve({
+					status: "retryable",
+					retryInMillis: parseRetryAfterToMills(res.headers["retry-after"])
+				});
+				else resolve({
+					status: "failure",
+					error: new OTLPExporterError(res.statusMessage, res.statusCode, Buffer.concat(responseData).toString())
+				});
+			});
+			res.on("error", (error) => {
+				if (res.statusCode && res.statusCode <= 299) resolve({ status: "success" });
+				else if (res.statusCode && isExportHTTPErrorRetryable(res.statusCode)) resolve({
+					status: "retryable",
+					error,
+					retryInMillis: parseRetryAfterToMills(res.headers["retry-after"])
+				});
+				else resolve({
+					status: "failure",
+					error
+				});
+			});
+		});
+		req.setTimeout(timeoutMillis, () => {
+			req.destroy();
+			resolve({
+				status: "retryable",
+				error: /* @__PURE__ */ new Error("Request timed out")
+			});
+		});
+		req.on("error", (error) => {
+			if (isHttpTransportNetworkErrorRetryable(error)) resolve({
+				status: "retryable",
+				error
+			});
+			else resolve({
+				status: "failure",
+				error
+			});
+		});
+		compressAndSend(req, compression, data, (error) => {
+			resolve({
+				status: "failure",
+				error
+			});
+		});
+	});
+}
+function compressAndSend(req, compression, data, onError) {
+	let dataStream = readableFromUint8Array(data);
+	if (compression === "gzip") {
+		req.setHeader("Content-Encoding", "gzip");
+		dataStream = dataStream.on("error", onError).pipe(require$$0.createGzip()).on("error", onError);
+	}
+	dataStream.pipe(req).on("error", onError);
+}
+function readableFromUint8Array(buff) {
+	const readable = new Readable();
+	readable.push(buff);
+	readable.push(null);
+	return readable;
+}
+function isHttpTransportNetworkErrorRetryable(error) {
+	const RETRYABLE_NETWORK_ERROR_CODES = /* @__PURE__ */ new Set([
+		"ECONNRESET",
+		"ECONNREFUSED",
+		"EPIPE",
+		"ETIMEDOUT",
+		"EAI_AGAIN",
+		"ENOTFOUND",
+		"ENETUNREACH",
+		"EHOSTUNREACH"
+	]);
+	if ("code" in error && typeof error.code === "string") return RETRYABLE_NETWORK_ERROR_CODES.has(error.code);
+	return false;
+}
+
+// src/platform/node/transport/http-exporter-transport.ts
+var HttpExporterTransport = class {
+	_utils = null;
+	_parameters;
+	constructor(parameters) {
+		this._parameters = parameters;
+	}
+	async send(data, timeoutMillis) {
+		const { agent, request } = await this._loadUtils();
+		const headers = await this._parameters.headers();
+		return sendWithHttp(request, this._parameters.url, headers, this._parameters.compression, this._parameters.userAgent, agent, data, timeoutMillis);
+	}
+	shutdown() {}
+	async _loadUtils() {
+		let utils = this._utils;
+		if (utils === null) {
+			const protocol = new URL(this._parameters.url).protocol;
+			const [agent, request] = await Promise.all([this._parameters.agentFactory(protocol), requestFunctionFactory(protocol)]);
+			utils = this._utils = {
+				agent,
+				request
+			};
+		}
+		return utils;
+	}
+};
+async function requestFunctionFactory(protocol) {
+	const { request } = await (protocol === "http:" ? import('http') : import('https'));
+	return request;
+}
+function createHttpExporterTransport(parameters) {
+	return new HttpExporterTransport(parameters);
 }
 
 // src/retrying-transport.ts
@@ -86569,9 +86823,32 @@ function createRetryingTransport(options) {
 	return new RetryingTransport(options.transport);
 }
 
+// src/platform/node/otlp-http-export-delegate.ts
+function createOtlpHttpExporterMetrics(metricsComponentType, exporterMetricsHelper, url, meterProvider) {
+	return new ExporterMetrics({
+		componentType: metricsComponentType,
+		metricsHelper: exporterMetricsHelper,
+		url,
+		meterProvider,
+		responseAttributesFromError: (error) => {
+			if (!error) return { [ATTR_HTTP_RESPONSE_STATUS_CODE]: 200 };
+			if (!(error instanceof OTLPExporterError)) return {};
+			return { [ATTR_HTTP_RESPONSE_STATUS_CODE]: error.code };
+		}
+	});
+}
+function createOtlpHttpExportDelegate(options, serializer, metricsComponentType, exporterMetricsHelper, meterProvider) {
+	return createOtlpExportDelegate({
+		transport: createRetryingTransport({ transport: createHttpExporterTransport(options) }),
+		serializer,
+		promiseHandler: createBoundedQueueExportPromiseHandler(options),
+		metrics: createOtlpHttpExporterMetrics(metricsComponentType, exporterMetricsHelper, options.url, meterProvider)
+	}, { timeout: options.timeoutMillis });
+}
+
 // src/configuration/shared-env-configuration.ts
 function parseAndValidateTimeoutFromEnv(timeoutEnvVar) {
-	const envTimeout = getNumberFromEnv();
+	const envTimeout = getNumberFromEnv(timeoutEnvVar);
 	if (envTimeout != null) {
 		if (Number.isFinite(envTimeout) && envTimeout > 0) return envTimeout;
 		diag.warn(`Configuration: ${timeoutEnvVar} is invalid, expected number greater than 0 (actual: ${envTimeout})`);
@@ -86583,7 +86860,7 @@ function getTimeoutFromEnv(signalIdentifier) {
 	return specificTimeout ?? nonSpecificTimeout;
 }
 function parseAndValidateCompressionFromEnv(compressionEnvVar) {
-	const compression = getStringFromEnv()?.trim();
+	const compression = getStringFromEnv(compressionEnvVar)?.trim();
 	if (compression == null || compression === "none" || compression === "gzip") return compression;
 	diag.warn(`Configuration: ${compressionEnvVar} is invalid, expected 'none' or 'gzip' (actual: '${compression}')`);
 }
@@ -86599,10 +86876,126 @@ function getSharedConfigurationFromEnvironment(signalIdentifier) {
 	};
 }
 
+// src/platform/node/configuration/otlp-node-http-env-configuration.ts
+function getStaticHeadersFromEnv(signalIdentifier) {
+	const signalSpecificRawHeaders = getStringFromEnv(`OTEL_EXPORTER_OTLP_${signalIdentifier}_HEADERS`);
+	const nonSignalSpecificRawHeaders = getStringFromEnv("OTEL_EXPORTER_OTLP_HEADERS");
+	const signalSpecificHeaders = parseKeyPairsIntoRecord(signalSpecificRawHeaders);
+	const nonSignalSpecificHeaders = parseKeyPairsIntoRecord(nonSignalSpecificRawHeaders);
+	if (Object.keys(signalSpecificHeaders).length === 0 && Object.keys(nonSignalSpecificHeaders).length === 0) return;
+	return Object.assign({}, parseKeyPairsIntoRecord(nonSignalSpecificRawHeaders), parseKeyPairsIntoRecord(signalSpecificRawHeaders));
+}
+function appendRootPathToUrlIfNeeded(url) {
+	try {
+		return new URL(url).toString();
+	} catch {
+		diag.warn(`Configuration: Could not parse environment-provided export URL: '${url}', falling back to undefined`);
+		return;
+	}
+}
+function appendResourcePathToUrl(url, path) {
+	try {
+		new URL(url);
+	} catch {
+		diag.warn(`Configuration: Could not parse environment-provided export URL: '${url}', falling back to undefined`);
+		return;
+	}
+	if (!url.endsWith("/")) url = url + "/";
+	url += path;
+	try {
+		new URL(url);
+	} catch {
+		diag.warn(`Configuration: Provided URL appended with '${path}' is not a valid URL, using 'undefined' instead of '${url}'`);
+		return;
+	}
+	return url;
+}
+function getNonSpecificUrlFromEnv(signalResourcePath) {
+	const envUrl = getStringFromEnv("OTEL_EXPORTER_OTLP_ENDPOINT");
+	if (envUrl === void 0) return;
+	return appendResourcePathToUrl(envUrl, signalResourcePath);
+}
+function getSpecificUrlFromEnv(signalIdentifier) {
+	const envUrl = getStringFromEnv(`OTEL_EXPORTER_OTLP_${signalIdentifier}_ENDPOINT`);
+	if (envUrl === void 0) return;
+	return appendRootPathToUrlIfNeeded(envUrl);
+}
+function readFileFromEnv$1(signalSpecificEnvVar, nonSignalSpecificEnvVar, warningMessage) {
+	const signalSpecificPath = getStringFromEnv(signalSpecificEnvVar);
+	const nonSignalSpecificPath = getStringFromEnv(nonSignalSpecificEnvVar);
+	const filePath = signalSpecificPath ?? nonSignalSpecificPath;
+	if (filePath != null) try {
+		return fs$4.readFileSync(path$2.resolve(process.cwd(), filePath));
+	} catch {
+		diag.warn(warningMessage);
+		return;
+	}
+	else return;
+}
+function getClientCertificateFromEnv$1(signalIdentifier) {
+	return readFileFromEnv$1(`OTEL_EXPORTER_OTLP_${signalIdentifier}_CLIENT_CERTIFICATE`, "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "Failed to read client certificate chain file");
+}
+function getClientKeyFromEnv$1(signalIdentifier) {
+	return readFileFromEnv$1(`OTEL_EXPORTER_OTLP_${signalIdentifier}_CLIENT_KEY`, "OTEL_EXPORTER_OTLP_CLIENT_KEY", "Failed to read client certificate private key file");
+}
+function getRootCertificateFromEnv$1(signalIdentifier) {
+	return readFileFromEnv$1(`OTEL_EXPORTER_OTLP_${signalIdentifier}_CERTIFICATE`, "OTEL_EXPORTER_OTLP_CERTIFICATE", "Failed to read root certificate file");
+}
+/**
+* Reads and returns configuration from the environment
+*
+* @param signalIdentifier all caps part in environment variables that identifies the signal (e.g.: METRICS, TRACES, LOGS)
+* @param signalResourcePath signal resource path to append if necessary (e.g.: v1/metrics, v1/traces, v1/logs)
+*/
+function getNodeHttpConfigurationFromEnvironment(signalIdentifier, signalResourcePath) {
+	return {
+		...getSharedConfigurationFromEnvironment(signalIdentifier),
+		url: getSpecificUrlFromEnv(signalIdentifier) ?? getNonSpecificUrlFromEnv(signalResourcePath),
+		headers: wrapStaticHeadersInFunction(getStaticHeadersFromEnv(signalIdentifier)),
+		agentFactory: httpAgentFactoryFromOptions({
+			keepAlive: true,
+			ca: getRootCertificateFromEnv$1(signalIdentifier),
+			cert: getClientCertificateFromEnv$1(signalIdentifier),
+			key: getClientKeyFromEnv$1(signalIdentifier)
+		})
+	};
+}
+
 // src/configuration/convert-legacy-http-options.ts
 function convertLegacyHeaders(config) {
 	if (typeof config.headers === "function") return config.headers;
 	return wrapStaticHeadersInFunction(config.headers);
+}
+
+// src/platform/node/configuration/convert-legacy-node-http-options.ts
+function convertLegacyAgentOptions(config) {
+	if (typeof config.httpAgentOptions === "function") return config.httpAgentOptions;
+	let legacy = config.httpAgentOptions;
+	if (config.keepAlive != null) legacy = {
+		keepAlive: config.keepAlive,
+		...legacy
+	};
+	if (legacy != null) return httpAgentFactoryFromOptions(legacy);
+	else return;
+}
+/**
+* @deprecated this will be removed in 2.0
+* @param config
+* @param signalIdentifier
+* @param signalResourcePath
+* @param requiredHeaders
+*/
+function convertLegacyHttpOptions(config, signalIdentifier, signalResourcePath, requiredHeaders) {
+	if (config.metadata) diag.warn("Metadata cannot be set when using http");
+	return mergeOtlpNodeHttpConfigurationWithDefaults({
+		url: config.url,
+		headers: convertLegacyHeaders(config),
+		concurrencyLimit: config.concurrencyLimit,
+		timeoutMillis: config.timeoutMillis,
+		compression: config.compression,
+		agentFactory: convertLegacyAgentOptions(config),
+		userAgent: config.userAgent
+	}, getNodeHttpConfigurationFromEnvironment(signalIdentifier, signalResourcePath), getNodeHttpConfigurationDefaults(requiredHeaders, signalResourcePath));
 }
 
 // src/configuration/otlp-grpc-env-configuration.ts
@@ -86830,19 +87223,9 @@ function writeHexToBinary(hexStr, byteLength, buf, offset) {
 	}
 }
 
-// src/platform/browser/utf8.ts
+// src/platform/node/utf8.ts
 function utf8ByteLength(str) {
-	let length = 0;
-	for (let i = 0; i < str.length; i++) {
-		const code = str.charCodeAt(i);
-		if (code < 128) length++;
-		else if (code < 2048) length += 2;
-		else if (code >= 55296 && code <= 56319 && str.charCodeAt(i + 1) >= 56320 && str.charCodeAt(i + 1) <= 57343) {
-			length += 4;
-			i++;
-		} else length += 3;
-	}
-	return length;
+	return Buffer.byteLength(str, "utf8");
 }
 
 // src/common/protobuf/protobuf-writer.ts
@@ -87526,13 +87909,21 @@ const isPromiseLike = (val) => {
 	return val !== null && typeof val === "object" && typeof val.then === "function";
 };
 
-// src/detectors/platform/browser/default-service-name.ts
+// src/detectors/platform/node/default-service-name.ts
+let serviceName;
 /**
-* Returns the default service name for OpenTelemetry resources.
-* Browsers have no process name, so this is always "unknown_service".
+* Returns the default service name for OpenTelemetry resources:
+* "unknown_service:<process.argv0>", or "unknown_service" when the
+* process name is unavailable.
 */
 function defaultServiceName() {
-	return "unknown_service";
+	if (serviceName === void 0) try {
+		const argv0 = globalThis.process.argv0;
+		serviceName = argv0 ? `unknown_service:${argv0}` : "unknown_service";
+	} catch {
+		serviceName = "unknown_service";
+	}
+	return serviceName;
 }
 
 // src/ResourceImpl.ts
@@ -87953,221 +88344,13 @@ var OTLPLogExporter$1 = class OTLPLogExporter extends OTLPExporterBase {
 */
 const OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_LOG_EXPORTER = "otlp_http_log_exporter";
 
-// src/platform/browser/transport/fetch-transport.ts
+// src/platform/node/OTLPLogExporter.ts
 /**
-* Maximum total body size for concurrent keepalive requests.
-* Browsers enforce a 64KiB cumulative limit across all pending keepalive requests.
-* We use 60KB to leave headroom for headers.
-* @see https://github.com/whatwg/fetch/issues/679
-* @see https://blog.huli.tw/2025/01/06/en/navigator-sendbeacon-64kib-and-source-code/
-*/
-const MAX_KEEPALIVE_BODY_SIZE = 61440;
-/**
-* Maximum concurrent keepalive requests.
-* Chrome enforces 9 concurrent keepalive fetch requests per renderer process.
-* @see https://github.com/whatwg/fetch/issues/679
-* Quote: "If the renderer process is processing more than 9 requests with keepalive set, we reject a new request"
-*/
-const MAX_KEEPALIVE_REQUESTS = 9;
-/**
-* Track cumulative body size charged against the keepalive budget.
-* This is necessary because the 64KiB limit is cumulative, not per-request.
-* Charged from request start until the response body drains, which is later
-* than the request completing: that is when the browser gives the quota back.
-*/
-let pendingBodySize = 0;
-/**
-* Track number of requests holding keepalive budget, on the same terms as
-* {@link pendingBodySize}.
-*/
-let pendingKeepaliveCount = 0;
-var FetchTransport = class {
-	_parameters;
-	constructor(parameters) {
-		this._parameters = parameters;
-	}
-	async send(data, timeoutMillis) {
-		const abortController = new AbortController();
-		const timeout = setTimeout(() => abortController.abort(), timeoutMillis);
-		let fetchApi = globalThis.fetch;
-		if (typeof fetchApi.__original === "function") fetchApi = fetchApi.__original;
-		const requestSize = data.byteLength;
-		const wouldExceedSize = pendingBodySize + requestSize > MAX_KEEPALIVE_BODY_SIZE;
-		const useKeepalive = !wouldExceedSize && !(pendingKeepaliveCount >= MAX_KEEPALIVE_REQUESTS);
-		if (useKeepalive) {
-			pendingBodySize += requestSize;
-			pendingKeepaliveCount++;
-		} else {
-			const reason = wouldExceedSize ? "size limit" : "count limit";
-			diag.debug(`keepalive disabled: ${(requestSize / 1024).toFixed(1)}KB payload, ${pendingKeepaliveCount} pending (${reason})`);
-		}
-		const suppressedContext = suppressTracing(context.active());
-		let released = false;
-		const release = () => {
-			if (released) return;
-			released = true;
-			if (useKeepalive) {
-				pendingBodySize -= requestSize;
-				pendingKeepaliveCount--;
-			}
-			clearTimeout(timeout);
-		};
-		let drainOwnsCleanup = false;
-		try {
-			const url = new URL(this._parameters.url);
-			const headers = await this._parameters.headers();
-			const response = await context.with(suppressedContext, () => fetchApi(url.href, {
-				method: "POST",
-				headers,
-				body: data,
-				signal: abortController.signal,
-				keepalive: useKeepalive,
-				mode: globalThis.location ? globalThis.origin === url.origin ? "same-origin" : "cors" : "no-cors"
-			}));
-			drainResponseBody(response).then(release, release);
-			drainOwnsCleanup = true;
-			if (response.status >= 200 && response.status <= 299) {
-				diag.debug(`export response success (status: ${response.status})`);
-				return { status: "success" };
-			} else if (isExportHTTPErrorRetryable(response.status)) {
-				diag.warn(`export response retryable (status: ${response.status})`);
-				const retryAfter = response.headers.get("Retry-After");
-				return {
-					status: "retryable",
-					retryInMillis: parseRetryAfterToMills(retryAfter)
-				};
-			}
-			diag.error(`export response failure (status: ${response.status})`);
-			return {
-				status: "failure",
-				error: /* @__PURE__ */ new Error(`Fetch request failed with non-retryable status ${response.status}`)
-			};
-		} catch (error) {
-			if (isFetchNetworkErrorRetryable(error)) {
-				diag.warn(`export request retryable (network error: ${error})`);
-				return {
-					status: "retryable",
-					error: new Error("Fetch request encountered a network error", { cause: error })
-				};
-			}
-			diag.error(`export request failure (error: ${error})`);
-			return {
-				status: "failure",
-				error: new Error("Fetch request errored", { cause: error })
-			};
-		} finally {
-			if (!drainOwnsCleanup) release();
-		}
-	}
-	shutdown() {}
-};
-/**
-* Creates an exporter transport that uses `fetch` to send the data
-* @param parameters applied to each request made by transport
-*/
-function createFetchTransport(parameters) {
-	return new FetchTransport(parameters);
-}
-function isFetchNetworkErrorRetryable(error) {
-	return error instanceof TypeError && !error.cause;
-}
-/**
-* Reads the response body to its end and discards it.
-*
-* Chromium gives the request's share of the keepalive quota back only once the
-* response body has been read to the end, and it skips the buffering consumer
-* that would otherwise drain the body on its own when the response carries a
-* `Cache-Control: no-store` header, which collectors commonly send. Leaving the
-* body unread then leaks the quota until the document goes away and every
-* following keepalive export stays pending forever. Cancelling the body is the
-* client-abort path and releases the quota far more slowly than reading it to
-* the end, so the body is read rather than cancelled.
-*
-* Never rejects. Its settlement, not its outcome, is what releases the
-* request's keepalive budget, so a caller that ignores it leaks that budget
-* for the life of the document.
-*
-* @see https://fetch.spec.whatwg.org/#fetch-processresponseendofbody
-* @see https://issues.chromium.org/issues/546438373
-*/
-async function drainResponseBody(response) {
-	try {
-		const body = response.body;
-		if (body == null) return;
-		const reader = body.getReader();
-		try {
-			let chunk = await reader.read();
-			while (!chunk.done) chunk = await reader.read();
-		} finally {
-			reader.releaseLock();
-		}
-	} catch (error) {
-		diag.debug(`error reading export response body: ${error}`);
-	}
-}
-
-// src/platform/browser/otlp-browser-http-export-delegate.ts
-function createOtlpFetchExportDelegate(options, serializer, metrics) {
-	return createOtlpNetworkExportDelegate(options, serializer, metrics, createRetryingTransport({ transport: createFetchTransport(options) }));
-}
-
-// src/platform/browser/configuration/convert-legacy-browser-http-options.ts
-/**
-* @deprecated this will be removed in 2.0
-*
-* @param config
-* @param signalResourcePath
-* @param requiredHeaders
-*/
-function convertLegacyBrowserHttpOptions(config, signalResourcePath, requiredHeaders) {
-	return mergeOtlpHttpConfigurationWithDefaults({
-		url: config.url,
-		timeoutMillis: config.timeoutMillis,
-		headers: convertLegacyHeaders(config),
-		concurrencyLimit: config.concurrencyLimit
-	}, {}, getHttpConfigurationDefaults(requiredHeaders, signalResourcePath));
-}
-
-// src/platform/browser/configuration/create-legacy-browser-delegate.ts
-/**
-* @deprecated
-*/
-function createLegacyOtlpBrowserExporterMetrics(metricsComponentType, exporterMetricsHelper, url, meterProvider) {
-	return new ExporterMetrics({
-		componentType: metricsComponentType,
-		metricsHelper: exporterMetricsHelper,
-		url,
-		meterProvider,
-		responseAttributesFromError: (error) => {
-			if (!error) return { [ATTR_HTTP_RESPONSE_STATUS_CODE]: 200 };
-			if (!(error instanceof Error)) return {};
-			if (error.message.startsWith("Fetch request failed with non-retryable status ")) {
-				const statusStr = error.message.substring(47);
-				return { [ATTR_HTTP_RESPONSE_STATUS_CODE]: Number(statusStr) };
-			}
-			return {};
-		}
-	});
-}
-/**
-* @deprecated
-* @param config
-* @param serializer
-* @param signalResourcePath
-* @param requiredHeaders
-*/
-function createLegacyOtlpBrowserExportDelegate(config, serializer, metricsComponentType, exporterMetricsHelper, meterProvider, signalResourcePath, requiredHeaders) {
-	const options = convertLegacyBrowserHttpOptions(config, signalResourcePath, requiredHeaders);
-	return createOtlpFetchExportDelegate(options, serializer, createLegacyOtlpBrowserExporterMetrics(metricsComponentType, exporterMetricsHelper, options.url, config.selfObsMeterProvider));
-}
-
-// src/platform/browser/OTLPLogExporter.ts
-/**
-* Collector Trace Exporter for Web
+* OTLP Log Protobuf Exporter for Node.js
 */
 var OTLPLogExporter = class extends OTLPExporterBase {
 	constructor(config = {}) {
-		super(createLegacyOtlpBrowserExportDelegate(config, ProtobufLogsSerializer, OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_LOG_EXPORTER, LogsExporterMetricsHelper, config.selfObsMeterProvider, "v1/logs", { "Content-Type": "application/x-protobuf" }));
+		super(createOtlpHttpExportDelegate(convertLegacyHttpOptions(config, "LOGS", "v1/logs", { "Content-Type": "application/x-protobuf" }), ProtobufLogsSerializer, OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_LOG_EXPORTER, LogsExporterMetricsHelper, config.selfObsMeterProvider));
 	}
 };
 
@@ -88201,14 +88384,13 @@ var OTLPTraceExporter$1 = class OTLPTraceExporter extends OTLPExporterBase {
 */
 const OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_SPAN_EXPORTER = "otlp_http_span_exporter";
 
-// src/platform/browser/OTLPTraceExporter.ts
-const DEFAULT_COLLECTOR_RESOURCE_PATH = "v1/traces";
+// src/platform/node/OTLPTraceExporter.ts
 /**
-* Collector Trace Exporter for Web
+* Collector Trace Exporter for Node with protobuf
 */
 var OTLPTraceExporter = class extends OTLPExporterBase {
 	constructor(config = {}) {
-		super(createLegacyOtlpBrowserExportDelegate(config, ProtobufTraceSerializer, OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_SPAN_EXPORTER, TraceExporterMetricsHelper, config.selfObsMeterProvider, DEFAULT_COLLECTOR_RESOURCE_PATH, { "Content-Type": "application/x-protobuf" }));
+		super(createOtlpHttpExportDelegate(convertLegacyHttpOptions(config, "TRACES", "v1/traces", { "Content-Type": "application/x-protobuf" }), ProtobufTraceSerializer, OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_SPAN_EXPORTER, TraceExporterMetricsHelper, config.selfObsMeterProvider));
 	}
 };
 
@@ -89029,26 +89211,9 @@ function unrefTimer$1(timer) {
 	if (typeof handle !== "number") handle.unref?.();
 }
 
-// src/platform/browser/export/BatchLogRecordProcessor.ts
+// src/platform/node/export/BatchLogRecordProcessor.ts
 var BatchLogRecordProcessor = class extends BatchLogRecordProcessorBase {
-	_visibilityChangeListener;
-	constructor(options) {
-		super(options);
-		this._onInit(options);
-	}
-	onShutdown() {
-		if (typeof document === "undefined") return;
-		if (this._visibilityChangeListener) document.removeEventListener("visibilitychange", this._visibilityChangeListener);
-	}
-	_onInit(options) {
-		if (options.disableAutoFlushOnDocumentHide === true || typeof document === "undefined") return;
-		this._visibilityChangeListener = () => {
-			if (document.visibilityState === "hidden") this.forceFlush().catch((error) => {
-				globalErrorHandler(error);
-			});
-		};
-		document.addEventListener("visibilitychange", this._visibilityChangeListener);
-	}
+	onShutdown() {}
 };
 
 // src/enums.ts
@@ -89933,68 +90098,37 @@ function unrefTimer(timer) {
 	if (typeof handle !== "number") handle.unref?.();
 }
 
-// src/platform/browser/export/BatchSpanProcessor.ts
+// src/platform/node/export/BatchSpanProcessor.ts
 var BatchSpanProcessor = class extends BatchSpanProcessorBase {
-	_visibilityChangeListener;
-	constructor(options) {
-		super(options);
-		this.onInit(options);
-	}
-	onInit(options) {
-		if (options.disableAutoFlushOnDocumentHide !== true && typeof document !== "undefined") {
-			this._visibilityChangeListener = () => {
-				if (document.visibilityState === "hidden") this.forceFlush().catch((error) => {
-					globalErrorHandler(error);
-				});
-			};
-			document.addEventListener("visibilitychange", this._visibilityChangeListener);
-		}
-	}
-	onShutdown() {
-		if (typeof document !== "undefined") {
-			if (this._visibilityChangeListener) document.removeEventListener("visibilitychange", this._visibilityChangeListener);
-		}
-	}
+	onShutdown() {}
 };
 
-// src/platform/browser/RandomIdGenerator.ts
-const TRACE_ID_BYTES = 16;
+// src/platform/node/RandomIdGenerator.ts
 const SPAN_ID_BYTES = 8;
-const TRACE_BUFFER = new Uint8Array(TRACE_ID_BYTES);
-const SPAN_BUFFER = new Uint8Array(SPAN_ID_BYTES);
-const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
-/**
-* Fills buffer with random bytes, ensuring at least one is non-zero
-* per W3C Trace Context spec.
-*/
-function randomFill(buf) {
-	for (let i = 0; i < buf.length; i++) buf[i] = Math.random() * 256 >>> 0;
-	for (let i = 0; i < buf.length; i++) if (buf[i] > 0) return;
-	buf[buf.length - 1] = 1;
-}
-function toHex(buf) {
-	let hex = "";
-	for (let i = 0; i < buf.length; i++) hex += HEX[buf[i]];
-	return hex;
-}
+const TRACE_ID_BYTES = 16;
 var RandomIdGenerator = class {
 	/**
 	* Returns a random 16-byte trace ID formatted/encoded as a 32 lowercase hex
 	* characters corresponding to 128 bits.
 	*/
 	generateTraceId() {
-		randomFill(TRACE_BUFFER);
-		return toHex(TRACE_BUFFER);
+		return generateId(TRACE_ID_BYTES);
 	}
 	/**
 	* Returns a random 8-byte span ID formatted/encoded as a 16 lowercase hex
 	* characters corresponding to 64 bits.
 	*/
 	generateSpanId() {
-		randomFill(SPAN_BUFFER);
-		return toHex(SPAN_BUFFER);
+		return generateId(SPAN_ID_BYTES);
 	}
 };
+const SHARED_BUFFER = Buffer.allocUnsafe(TRACE_ID_BYTES);
+function generateId(bytes) {
+	for (let i = 0; i < bytes / 4; i++) SHARED_BUFFER.writeUInt32BE(Math.random() * 2 ** 32 >>> 0, i * 4);
+	for (let i = 0; i < bytes; i++) if (SHARED_BUFFER[i] > 0) break;
+	else if (i === bytes - 1) SHARED_BUFFER[bytes - 1] = 1;
+	return SHARED_BUFFER.toString("hex", 0, bytes);
+}
 
 // src/TracerProvider.ts
 /**

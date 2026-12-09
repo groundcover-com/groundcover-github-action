@@ -66,6 +66,8 @@ jobs:
       - run: npm run build
       - name: Validate dist is up to date
         run: git diff --exit-code dist/
+      - name: Validate dist bundles Node platform code
+        run: "! grep -q platform/browser dist/index.js"
 
   security:
     runs-on: ubuntu-latest
