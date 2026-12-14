@@ -18,7 +18,7 @@ import {
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_CODE_FILE_PATH, ATTR_CODE_LINE_NUMBER } from "@opentelemetry/semantic-conventions";
 import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
-import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
+import { type AttributeNames, legacy, ranOnRunner, type TaskJob, taskIdentity } from "./run-context";
 import { traceStep } from "./step";
 import { traceTestReports, type TestReport } from "./test-trace";
 
@@ -270,9 +270,14 @@ function jobToAttributes(job: CompletedJob, attributeNames: AttributeNames): Att
     [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(job.conclusion),
     [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: job.html_url ?? undefined,
     [ATTR_CICD_PIPELINE_TASK_TYPE]: taskType,
-    [ATTR_CICD_WORKER_ID]: job.runner_id == null ? undefined : String(job.runner_id),
-    [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
-    "cicd.worker.labels": labels,
+    // A job that never got a runner has no worker.
+    ...(ranOnRunner(job)
+      ? {
+          [ATTR_CICD_WORKER_ID]: job.runner_id ? String(job.runner_id) : undefined,
+          [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
+          "cicd.worker.labels": labels,
+        }
+      : {}),
     // Skipped and post jobs can report started_at before created_at.
     "cicd.pipeline.task.queue_seconds": Math.max(
       0,

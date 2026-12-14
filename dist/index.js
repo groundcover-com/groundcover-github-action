@@ -55211,19 +55211,22 @@ function parseAttributeNames(raw) {
 function legacy(attributeNames, attributes) {
     return attributeNames === "both" ? attributes : {};
 }
+/** A skipped job, or one cancelled before it started, never got a runner. */
+function ranOnRunner(job) {
+    return Boolean(job.runner_name || job.runner_id);
+}
 /**
  * `cicd.pipeline.task.*` always means the job, on every span and log record under it. `host.*` is the
  * runner: groundcover shows a log record's `host.name` as its host. A job that never got a runner,
  * like a skipped one, has no host.
  */
 function taskIdentity(job) {
-    const ranOnRunner = Boolean(job.runner_name || job.runner_id);
     return {
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
         ...(job.runner_name ? { "host.name": job.runner_name } : {}),
         ...(job.runner_id ? { "host.id": String(job.runner_id) } : {}),
-        ...(ranOnRunner && job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
+        ...(ranOnRunner(job) && job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
     };
 }
 function toTrigger(event) {
@@ -58334,9 +58337,14 @@ function jobToAttributes(job, attributeNames) {
         [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(job.conclusion),
         [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: job.html_url ?? undefined,
         [ATTR_CICD_PIPELINE_TASK_TYPE]: taskType,
-        [ATTR_CICD_WORKER_ID]: job.runner_id == null ? undefined : String(job.runner_id),
-        [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
-        "cicd.worker.labels": labels,
+        // A job that never got a runner has no worker.
+        ...(ranOnRunner(job)
+            ? {
+                [ATTR_CICD_WORKER_ID]: job.runner_id ? String(job.runner_id) : undefined,
+                [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
+                "cicd.worker.labels": labels,
+            }
+            : {}),
         // Skipped and post jobs can report started_at before created_at.
         "cicd.pipeline.task.queue_seconds": Math.max(0, Math.round((new Date(job.started_at).getTime() - new Date(job.created_at).getTime()) / 1000)),
         ...legacy(attributeNames, legacyJobAttributes(job, labels)),

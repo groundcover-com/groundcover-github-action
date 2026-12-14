@@ -38,7 +38,7 @@ This repository contains a GitHub Action that exports GitHub Actions workflow ru
 - For separate workflow trace linking, persist the `traceparent` in the source workflow and pass it into the export workflow.
 - Always set resource attribute `source=ci`; `extraAttributes` can't override it, nor set `telemetry.sdk.name`, `gc_source_type` or `source_type`.
 - Support configurable `workload` and optional `env` resource attributes. `cicd.pipeline.name` takes the `workload` value; `gc.instance` is the run id. `extraAttributes` can't override either; if it sets `workload`, `cicd.pipeline.name` follows.
-- Repeat each span's `cicd.conclusion` as `return_code` (groundcover's status code). Put the job's runner on the job and everything under it as `host.name`, `host.id` and `host.type` (its labels); a job that never got a runner has no `host.*`.
+- Repeat each span's `cicd.conclusion` as `return_code` (groundcover's status code). Put the job's runner on the job and everything under it as `host.name`, `host.id` and `host.type` (its labels); a job that never got a runner has no `host.*` or `cicd.worker.*`.
 - By default, upsert a PR comment with a groundcover traces link filtered by PR number (`commentOnPr` defaults to `true`).
 - PR commenting requires `issues: write` permission. Always include it in workflow permissions.
 

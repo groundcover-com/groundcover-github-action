@@ -439,12 +439,14 @@ describe("CI attribute names", () => {
       expect(run.attributes["cicd.pipeline.name"]).toBeUndefined();
     });
 
-    it("gives a job that never got a runner no host.*", () => {
+    it("gives a job that never got a runner no host.* or cicd.worker.*", () => {
       const job = aJobContext({ labels: ["ubuntu-latest"], runner_id: 0, runner_name: null, conclusion: "cancelled" });
 
       const { job: span } = exportRun("canonical", { job });
 
-      expect(Object.keys(span.attributes).filter((key) => key.startsWith("host."))).toEqual([]);
+      expect(
+        Object.keys(span.attributes).filter((key) => key.startsWith("host.") || key.startsWith("cicd.worker.")),
+      ).toEqual([]);
     });
 
     it("records the job's wait for a runner in seconds", () => {
