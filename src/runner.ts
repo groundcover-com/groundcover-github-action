@@ -9,7 +9,13 @@ import type { TestReport } from "./trace/test-trace";
 import { collectTestCasesFromArtifacts } from "./test-artifacts";
 import { type AttributeNames, parseAttributeNames, runContextToResource } from "./trace/run-context";
 import { traceWorkflowRun } from "./trace/workflow";
-import { createLoggerProvider, createTracerProvider, extractParentContext, stringToRecord } from "./tracer";
+import {
+  createLoggerProvider,
+  createTracerProvider,
+  extractParentContext,
+  SOURCE_ATTRIBUTES,
+  stringToRecord,
+} from "./tracer";
 import {
   getDefaultBranch,
   getJobsAnnotations,
@@ -255,6 +261,12 @@ async function run(): Promise<void> {
     const otelServiceName = core.getInput("otelServiceName") || process.env["OTEL_SERVICE_NAME"] || "";
     const runId = Number.parseInt(core.getInput("runId") || `${context.runId}`, 10);
     const extraAttributes = stringToRecord(core.getInput("extraAttributes"));
+    const ignoredAttributes = SOURCE_ATTRIBUTES.filter((key) => key in extraAttributes);
+    if (ignoredAttributes.length > 0) {
+      core.warning(
+        `extraAttributes can't set ${ignoredAttributes.join(", ")}: groundcover always shows this action's data with source=ci.`,
+      );
+    }
     const testResultsGlob = core.getInput("testResultsGlob");
     const testResultsArtifactPrefix = core.getInput("testResultsArtifactPrefix");
     const maxFailureMessageLength = parsePositiveInteger(
@@ -335,7 +347,6 @@ async function run(): Promise<void> {
       ].join("/"),
       [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
       ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-      source: "ci",
       workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
       "groundcover.github_action.name": "groundcover-github-action",
       "groundcover.github_action.version": ACTION_VERSION,

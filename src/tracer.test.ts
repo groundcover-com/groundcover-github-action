@@ -102,6 +102,30 @@ describe("tracer", () => {
     expect(attrs["service.name"]).toBe("svc-http");
     expect(attrs["telemetry.sdk.language"]).toBe("nodejs");
     expect(attrs).not.toHaveProperty(["telemetry.sdk.name"]);
+    expect(attrs["source"]).toBe("ci");
+  });
+
+  it("sets source=ci on the resource and drops every attribute groundcover reads before it", async () => {
+    process.env["OTEL_CONSOLE_ONLY"] = "true";
+    const { createTracerProvider } = await import("./tracer.js");
+    const provider = createTracerProvider("https://otel.example", "", {
+      "service.name": "svc",
+      "telemetry.sdk.name": "mine",
+      gc_source_type: "mine",
+      source_type: "mine",
+      source: "mine",
+      team: "platform",
+    });
+
+    const span = provider.getTracer("test").startSpan("probe");
+    span.end();
+    const attrs = (span as unknown as { resource: { attributes: Record<string, unknown> } }).resource.attributes;
+    expect(attrs["source"]).toBe("ci");
+    expect(attrs["team"]).toBe("platform");
+    expect(attrs["telemetry.sdk.language"]).toBe("nodejs");
+    for (const key of ["telemetry.sdk.name", "gc_source_type", "source_type"]) {
+      expect(attrs).not.toHaveProperty([key]);
+    }
   });
 
   it("uses OTLP gRPC exporter for non HTTP endpoints", async () => {
@@ -235,6 +259,7 @@ describe("tracer", () => {
     ];
     expect(loggerConfig.resource.attributes["service.name"]).toBe("svc-http");
     expect(loggerConfig.resource.attributes).not.toHaveProperty(["telemetry.sdk.name"]);
+    expect(loggerConfig.resource.attributes["source"]).toBe("ci");
     expect(setGlobalLoggerProvider).toHaveBeenCalledWith(fakeLoggerProvider);
     expect(provider).toBe(fakeLoggerProvider);
   });

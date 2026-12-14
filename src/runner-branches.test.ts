@@ -17,6 +17,7 @@ const core = {
   setFailed: jest.fn<(message: string) => void>(),
   setSecret: jest.fn<(value: string) => void>(),
   info: jest.fn<(message: string | number) => void>(),
+  warning: jest.fn<(message: string) => void>(),
 };
 
 const github = {
@@ -74,6 +75,7 @@ jest.unstable_mockModule("./tracer.js", () => ({
   createTracerProvider,
   createLoggerProvider,
   extractParentContext,
+  SOURCE_ATTRIBUTES: ["telemetry.sdk.name", "gc_source_type", "source_type", "source"],
   stringToRecord,
 }));
 jest.unstable_mockModule("./trace/workflow.js", () => ({ traceWorkflowRun }));
@@ -181,7 +183,6 @@ describe("run branch coverage", () => {
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
         "github.repository": repository.full_name,
-        source: "ci",
       }),
     );
     expect(loggerForceFlush).toHaveBeenCalledTimes(1);
@@ -363,7 +364,6 @@ describe("run branch coverage", () => {
         "service.instance.id": `${repository.full_name}/${workflowRun.workflow_id}/${workflowRun.id}/1`,
         "github.repository": repository.full_name,
         "service.version": "abc",
-        source: "ci",
         workload: "22",
         env: "prod",
         "groundcover.github_action.name": "groundcover-github-action",
@@ -372,6 +372,36 @@ describe("run branch coverage", () => {
     );
     expect(core.setSecret).toHaveBeenCalledWith("gc-secret");
     expect(core.setSecret).toHaveBeenCalledWith("Authorization=Bearer gc-secret");
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it("warns that extraAttributes can't set the source attributes", async () => {
+    core.getInput.mockImplementation((name: string) => {
+      if (name === "groundcoverEndpoint") return "https://localhost";
+      if (name === "apiKey") return "gc-secret";
+      if (name === "extraAttributes") return "source=mine,gc_source_type=x,team=platform";
+      return "";
+    });
+    stringToRecord.mockReturnValueOnce({ source: "mine", gc_source_type: "x", team: "platform" });
+    getWorkflowRun.mockResolvedValue({
+      id: 11,
+      workflow_id: 22,
+      run_attempt: 1,
+      name: "wf",
+      head_sha: "abc",
+      repository: aRepository(),
+      pull_requests: null,
+      updated_at: "2024-01-01T00:00:00Z",
+    });
+    listJobsForWorkflowRun.mockResolvedValue([]);
+    getJobsAnnotations.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+
+    await run();
+
+    expect(core.warning).toHaveBeenCalledWith(
+      "extraAttributes can't set gc_source_type, source: groundcover always shows this action's data with source=ci.",
+    );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
 

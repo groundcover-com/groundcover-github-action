@@ -221,7 +221,7 @@ jobs:
     extraAttributes: "team=platform"
 ```
 
-The action always adds `source=ci` as a resource attribute.
+The action always adds `source=ci` as a resource attribute, and `extraAttributes` can't change it.
 
 Use your workspace-specific managed OTLP endpoint rather than a hardcoded shared URL. groundcover documents the endpoint format and OpenTelemetry setup here:
 
@@ -246,7 +246,7 @@ Use your workspace-specific managed OTLP endpoint rather than a hardcoded shared
 | `maxFailureMessageLength` | No     | `65536`                       | Maximum length, in characters, of a failed test's message on its span and log record. Longer messages are cut at this length. See [Per-test spans](#per-test-spans-from-report-artifacts). |
 | `exportLogs`            | No       | `true`                        | Export GitHub Actions job logs as OpenTelemetry log records correlated with job and step spans. Set to `false` to disable.                                                                                  |
 | `attributeNames`        | No       | `both`                        | `both` sends the canonical names and also keeps the 4.x `github.*` and `test.*` names. `canonical` sends only the canonical names. See [Attribute names](#attribute-names). |
-| `extraAttributes`       | No       |                               | Extra resource attributes as comma-separated `key=value` pairs. Example: `"team=platform,region=us-east-1"`. Prefer using dedicated `env` and `workload` inputs when applicable.                            |
+| `extraAttributes`       | No       |                               | Extra resource attributes as comma-separated `key=value` pairs. Example: `"team=platform,region=us-east-1"`. Prefer using dedicated `env` and `workload` inputs when applicable. Can't set `source`, `source_type`, `gc_source_type` or `telemetry.sdk.name`. |
 | `groundcoverBaseUrl`    | No       | `https://app.groundcover.com` | Base URL used for the PR comment link to the groundcover Traces page. Use your workspace URL for self-hosted or custom domains.                                                                             |
 | `commentOnPr`           | No       | `true`                        | Upserts a single PR comment with trace details and a Traces link pre-filtered by PR number. Requires `issues: write` permission. Set to `false` to disable.                                                 |
 | `groundcoverDuration`   | No       | `Last 6 hours`                | Duration query parameter used in the PR comment traces link.                                                                                                                                                |
@@ -339,7 +339,7 @@ By default, the action sets:
 - `service.name` (workflow name unless overridden via `otelServiceName`)
 - `service.version` (workflow head SHA)
 - `service.instance.id` (`owner/repo/workflow_id/run_id/run_attempt`)
-- `source=ci`. The resource leaves out `telemetry.sdk.name`, because groundcover reads it before `source` and would show `opentelemetry` instead.
+- `source=ci`, which can't be overridden. groundcover reads `telemetry.sdk.name`, `gc_source_type` and `source_type` before `source`, so the resource leaves out all three, including the SDK's own `telemetry.sdk.name`. `extraAttributes` that set any of these four are ignored, with a warning.
 - `workload` (from input, defaults to workflow name)
 - `env` (only when input is provided)
 - `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`

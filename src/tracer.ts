@@ -71,15 +71,24 @@ function extractParentContext(traceparent: string | undefined): Context {
   });
 }
 
+/** groundcover shows this action's traces and logs with this source. */
+const SOURCE = "ci";
+
 /**
- * The default resource (service.name, SDK language and version) plus ours, without
- * telemetry.sdk.name. groundcover takes a span's or log record's source from the first of
- * telemetry.sdk.name, gc_source_type, source_type and source that is set, so the SDK's
- * "opentelemetry" would hide our source attribute.
+ * The attributes groundcover reads a span's or log record's source from, in its order: the first
+ * one set wins, so any of the others would hide our source.
+ */
+const SOURCE_ATTRIBUTES = [ATTR_TELEMETRY_SDK_NAME, "gc_source_type", "source_type", "source"];
+
+/**
+ * The default resource (service.name, SDK language and version) plus ours, with source=ci and
+ * none of the other source attributes: not the SDK's telemetry.sdk.name, nor any the caller passes.
  */
 function buildResource(attributes: Attributes): Resource {
-  const { [ATTR_TELEMETRY_SDK_NAME]: _sdkName, ...defaults } = defaultResource().attributes;
-  return resourceFromAttributes({ ...defaults, ...attributes });
+  const merged = Object.entries({ ...defaultResource().attributes, ...attributes }).filter(
+    ([key]) => !SOURCE_ATTRIBUTES.includes(key),
+  );
+  return resourceFromAttributes({ ...Object.fromEntries(merged), source: SOURCE });
 }
 
 function buildSignalUrl(baseEndpoint: string, signalPath: string): string {
@@ -247,6 +256,7 @@ class DeterministicIdGenerator implements IdGenerator {
 
 export {
   MAX_QUEUE_SIZE,
+  SOURCE_ATTRIBUTES,
   stringToRecord,
   createTracerProvider,
   createLoggerProvider,

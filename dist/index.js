@@ -107116,15 +107116,20 @@ function extractParentContext(traceparent) {
         keys: (c) => Object.keys(c),
     });
 }
+/** groundcover shows this action's traces and logs with this source. */
+const SOURCE = "ci";
 /**
- * The default resource (service.name, SDK language and version) plus ours, without
- * telemetry.sdk.name. groundcover takes a span's or log record's source from the first of
- * telemetry.sdk.name, gc_source_type, source_type and source that is set, so the SDK's
- * "opentelemetry" would hide our source attribute.
+ * The attributes groundcover reads a span's or log record's source from, in its order: the first
+ * one set wins, so any of the others would hide our source.
+ */
+const SOURCE_ATTRIBUTES = [ATTR_TELEMETRY_SDK_NAME, "gc_source_type", "source_type", "source"];
+/**
+ * The default resource (service.name, SDK language and version) plus ours, with source=ci and
+ * none of the other source attributes: not the SDK's telemetry.sdk.name, nor any the caller passes.
  */
 function buildResource(attributes) {
-    const { [ATTR_TELEMETRY_SDK_NAME]: _sdkName, ...defaults } = distExports$2.defaultResource().attributes;
-    return distExports$2.resourceFromAttributes({ ...defaults, ...attributes });
+    const merged = Object.entries({ ...distExports$2.defaultResource().attributes, ...attributes }).filter(([key]) => !SOURCE_ATTRIBUTES.includes(key));
+    return distExports$2.resourceFromAttributes({ ...Object.fromEntries(merged), source: SOURCE });
 }
 function buildSignalUrl(baseEndpoint, signalPath) {
     if (!isHttpEndpoint(baseEndpoint)) {
@@ -107448,6 +107453,10 @@ async function run() {
         const otelServiceName = getInput("otelServiceName") || process.env["OTEL_SERVICE_NAME"] || "";
         const runId = Number.parseInt(getInput("runId") || `${context$2.runId}`, 10);
         const extraAttributes = stringToRecord(getInput("extraAttributes"));
+        const ignoredAttributes = SOURCE_ATTRIBUTES.filter((key) => key in extraAttributes);
+        if (ignoredAttributes.length > 0) {
+            warning(`extraAttributes can't set ${ignoredAttributes.join(", ")}: groundcover always shows this action's data with source=ci.`);
+        }
         const testResultsGlob = getInput("testResultsGlob");
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
         const maxFailureMessageLength = parsePositiveInteger("maxFailureMessageLength", getInput("maxFailureMessageLength"));
@@ -107502,7 +107511,6 @@ async function run() {
             ].join("/"),
             [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
             ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-            source: "ci",
             workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
             "groundcover.github_action.name": "groundcover-github-action",
             "groundcover.github_action.version": version,
