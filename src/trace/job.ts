@@ -274,8 +274,8 @@ function jobToAttributes(job: CompletedJob, attributeNames: AttributeNames): Att
     ...(ranOnRunner(job)
       ? {
           [ATTR_CICD_WORKER_ID]: job.runner_id ? String(job.runner_id) : undefined,
-          [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
-          "cicd.worker.labels": labels,
+          [ATTR_CICD_WORKER_NAME]: job.runner_name || undefined,
+          "cicd.worker.labels": labels || undefined,
         }
       : {}),
     // Skipped and post jobs can report started_at before created_at.
