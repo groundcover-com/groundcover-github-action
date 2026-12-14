@@ -107116,6 +107116,16 @@ function extractParentContext(traceparent) {
         keys: (c) => Object.keys(c),
     });
 }
+/**
+ * The default resource (SDK language and version, process info) plus ours, without
+ * telemetry.sdk.name. groundcover takes a span's or log record's source from the first of
+ * telemetry.sdk.name, gc_source_type, source_type and source that is set, so the SDK's
+ * "opentelemetry" would hide our source attribute.
+ */
+function buildResource(attributes) {
+    const { [ATTR_TELEMETRY_SDK_NAME]: _sdkName, ...defaults } = distExports$2.defaultResource().attributes;
+    return distExports$2.resourceFromAttributes({ ...defaults, ...attributes });
+}
 function buildSignalUrl(baseEndpoint, signalPath) {
     if (!isHttpEndpoint(baseEndpoint)) {
         return baseEndpoint;
@@ -107145,7 +107155,7 @@ function createLoggerProvider(endpoint, headers, attributes) {
             });
         }
     }
-    const resource = distExports$2.defaultResource().merge(distExports$2.resourceFromAttributes(attributes));
+    const resource = buildResource(attributes);
     const config = { resource };
     if (exporter) {
         // Like spans, every record is queued before the final flush, and the default queue (2048)
@@ -107206,7 +107216,7 @@ function createTracerProvider(endpoint, headers, attributes) {
             });
         }
     }
-    const resource = distExports$2.defaultResource().merge(distExports$2.resourceFromAttributes(attributes));
+    const resource = buildResource(attributes);
     const provider = new distExports.TracerProvider({
         resource,
         // The whole run's spans are created in one synchronous burst before the

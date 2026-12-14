@@ -101,6 +101,7 @@ describe("tracer", () => {
     const attrs = (span as unknown as { resource: { attributes: Record<string, unknown> } }).resource.attributes;
     expect(attrs["service.name"]).toBe("svc-http");
     expect(attrs["telemetry.sdk.language"]).toBe("nodejs");
+    expect(attrs).not.toHaveProperty(["telemetry.sdk.name"]);
   });
 
   it("uses OTLP gRPC exporter for non HTTP endpoints", async () => {
@@ -229,6 +230,11 @@ describe("tracer", () => {
     expect(loggerProviderConstructor).toHaveBeenCalledWith(
       expect.objectContaining({ processors: [fakeBatchProcessor] }),
     );
+    const [[loggerConfig]] = loggerProviderConstructor.mock.calls as unknown as [
+      [{ resource: { attributes: Record<string, unknown> } }],
+    ];
+    expect(loggerConfig.resource.attributes["service.name"]).toBe("svc-http");
+    expect(loggerConfig.resource.attributes).not.toHaveProperty(["telemetry.sdk.name"]);
     expect(setGlobalLoggerProvider).toHaveBeenCalledWith(fakeLoggerProvider);
     expect(provider).toBe(fakeLoggerProvider);
   });

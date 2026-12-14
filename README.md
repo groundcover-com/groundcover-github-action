@@ -339,7 +339,7 @@ By default, the action sets:
 - `service.name` (workflow name unless overridden via `otelServiceName`)
 - `service.version` (workflow head SHA)
 - `service.instance.id` (`owner/repo/workflow_id/run_id/run_attempt`)
-- `source=ci`
+- `source=ci`. The resource leaves out `telemetry.sdk.name`, because groundcover reads it before `source` and would show `opentelemetry` instead.
 - `workload` (from input, defaults to workflow name)
 - `env` (only when input is provided)
 - `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`

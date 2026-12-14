@@ -16,7 +16,7 @@ import { OTLPLogExporter as GrpcOTLPLogExporter } from "@opentelemetry/exporter-
 import { OTLPLogExporter as ProtoOTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto";
 import { OTLPTraceExporter as GrpcOTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-grpc";
 import { OTLPTraceExporter as ProtoOTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
-import { defaultResource, resourceFromAttributes } from "@opentelemetry/resources";
+import { defaultResource, type Resource, resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchLogRecordProcessor, type LogRecordExporter, LoggerProvider } from "@opentelemetry/sdk-logs";
 import {
   TracerProvider,
@@ -25,6 +25,7 @@ import {
   type IdGenerator,
   type SpanExporter,
 } from "@opentelemetry/sdk-trace";
+import { ATTR_TELEMETRY_SDK_NAME } from "@opentelemetry/semantic-conventions";
 
 const OTEL_CONSOLE_ONLY = process.env["OTEL_CONSOLE_ONLY"] === "true";
 const OTEL_ID_SEED = Number.parseInt(process.env["OTEL_ID_SEED"] ?? "0", 10);
@@ -70,6 +71,17 @@ function extractParentContext(traceparent: string | undefined): Context {
   });
 }
 
+/**
+ * The default resource (SDK language and version, process info) plus ours, without
+ * telemetry.sdk.name. groundcover takes a span's or log record's source from the first of
+ * telemetry.sdk.name, gc_source_type, source_type and source that is set, so the SDK's
+ * "opentelemetry" would hide our source attribute.
+ */
+function buildResource(attributes: Attributes): Resource {
+  const { [ATTR_TELEMETRY_SDK_NAME]: _sdkName, ...defaults } = defaultResource().attributes;
+  return resourceFromAttributes({ ...defaults, ...attributes });
+}
+
 function buildSignalUrl(baseEndpoint: string, signalPath: string): string {
   if (!isHttpEndpoint(baseEndpoint)) {
     return baseEndpoint;
@@ -101,7 +113,7 @@ function createLoggerProvider(endpoint: string, headers: string, attributes: Att
     }
   }
 
-  const resource = defaultResource().merge(resourceFromAttributes(attributes));
+  const resource = buildResource(attributes);
   const config: Record<string, unknown> = { resource };
   if (exporter) {
     // Like spans, every record is queued before the final flush, and the default queue (2048)
@@ -171,7 +183,7 @@ function createTracerProvider(endpoint: string, headers: string, attributes: Att
     }
   }
 
-  const resource = defaultResource().merge(resourceFromAttributes(attributes));
+  const resource = buildResource(attributes);
 
   const provider = new TracerProvider({
     resource,
@@ -235,6 +247,7 @@ class DeterministicIdGenerator implements IdGenerator {
 
 export {
   MAX_QUEUE_SIZE,
+  buildResource,
   stringToRecord,
   createTracerProvider,
   createLoggerProvider,
