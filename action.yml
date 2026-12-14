@@ -44,7 +44,7 @@ inputs:
   extraAttributes:
     description: >
       Extra resource attributes as comma-separated key=value pairs.
-      Example: "team=platform,region=us-east-1"
+      Example: "team=platform,region=us-east-1".
       Can't set source, source_type, gc_source_type or telemetry.sdk.name: groundcover always shows this action's data with source=ci.
     required: false
   testResultsGlob:

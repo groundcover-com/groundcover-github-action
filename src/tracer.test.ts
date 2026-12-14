@@ -240,6 +240,10 @@ describe("tracer", () => {
     const { createLoggerProvider, MAX_QUEUE_SIZE } = await import("./tracer.js");
     const provider = createLoggerProvider("https://otel.example", "a=1,b=2", {
       "service.name": "svc-http",
+      "telemetry.sdk.name": "mine",
+      gc_source_type: "mine",
+      source_type: "mine",
+      source: "mine",
     });
 
     expect(protoConstructor).toHaveBeenCalledWith({
@@ -260,6 +264,8 @@ describe("tracer", () => {
     expect(loggerConfig.resource.attributes["service.name"]).toBe("svc-http");
     expect(loggerConfig.resource.attributes).not.toHaveProperty(["telemetry.sdk.name"]);
     expect(loggerConfig.resource.attributes["source"]).toBe("ci");
+    expect(loggerConfig.resource.attributes).not.toHaveProperty(["gc_source_type"]);
+    expect(loggerConfig.resource.attributes).not.toHaveProperty(["source_type"]);
     expect(setGlobalLoggerProvider).toHaveBeenCalledWith(fakeLoggerProvider);
     expect(provider).toBe(fakeLoggerProvider);
   });
