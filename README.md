@@ -346,7 +346,7 @@ By default, the action sets:
 - `env` (only when input is provided)
 - `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`
 - `vcs.ref.head.name`, `vcs.ref.head.revision`, and `vcs.change.id` (the PR number, on PR and merge-queue runs)
-- `cicd.system.name=github_actions`, `cicd.pipeline.name` (the same value as `workload`; `extraAttributes` can't change it), `cicd.pipeline.run.id`, `cicd.pipeline.run.attempt`
+- `cicd.system.name=github_actions`, `cicd.pipeline.name` (always the same value as `workload`; `extraAttributes` can't set it apart), `cicd.pipeline.run.id`, `cicd.pipeline.run.attempt`
 - `cicd.pipeline.run.trigger` (`push`, `pull_request`, `merge_queue`, `schedule`, `manual`, `upstream`, `release` or `other`) and `cicd.pipeline.run.provider_event` (the GitHub event)
 - `cicd.default_branch` and `cicd.pipeline.run.on_default_branch`: whether the run targets the default branch. PR and merge-queue runs target their base branch. Both are left out when the default branch can't be read; `on_default_branch` is also left out on a fork's PR run, which GitHub lists with no PR.
 

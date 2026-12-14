@@ -443,6 +443,40 @@ describe("run branch coverage", () => {
     expect(core.setFailed).not.toHaveBeenCalled();
   });
 
+  it("names the pipeline after a workload that extraAttributes sets", async () => {
+    core.getInput.mockImplementation((name: string) => {
+      if (name === "groundcoverEndpoint") return "https://localhost";
+      if (name === "apiKey") return "gc-secret";
+      if (name === "workload") return "payments";
+      if (name === "extraAttributes") return "workload=billing";
+      return "";
+    });
+    stringToRecord.mockReturnValueOnce({ workload: "billing" });
+    core.warning.mockClear();
+    getWorkflowRun.mockResolvedValue({
+      id: 11,
+      workflow_id: 22,
+      run_attempt: 1,
+      name: "wf",
+      head_sha: "abc",
+      repository: aRepository(),
+      pull_requests: null,
+      updated_at: "2024-01-01T00:00:00Z",
+    });
+    listJobsForWorkflowRun.mockResolvedValue([]);
+    getJobsAnnotations.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+
+    await run();
+
+    expect(createTracerProvider).toHaveBeenCalledWith(
+      "https://localhost",
+      "Authorization=Bearer gc-secret",
+      expect.objectContaining({ workload: "billing", "cicd.pipeline.name": "billing" }),
+    );
+    expect(core.warning).not.toHaveBeenCalled();
+  });
+
   it("derives Authorization header from apiKey input", async () => {
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";

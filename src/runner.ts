@@ -362,8 +362,9 @@ async function run(): Promise<void> {
       "groundcover.github_action.version": ACTION_VERSION,
       ...(env ? { env } : {}),
       ...extraAttributes,
-      // After extraAttributes, which can't change them.
-      "cicd.pipeline.name": workloadName,
+      // After extraAttributes, which can't change them. extraAttributes may set workload, and
+      // cicd.pipeline.name follows it.
+      "cicd.pipeline.name": extraAttributes["workload"] || workloadName,
       // groundcover shows gc.instance as the instance.
       "gc.instance": String(workflowRun.id),
     };
