@@ -18,7 +18,13 @@ import {
   CICD_PIPELINE_RUN_STATE_VALUE_PENDING,
 } from "@opentelemetry/semantic-conventions/incubating";
 import type { TestResultsSummary } from "../test-results";
-import { type Conclusion, conclusionToAttributes, finishedJobsConclusion, markStatus, toConclusion } from "./conclusion";
+import {
+  type Conclusion,
+  conclusionToAttributes,
+  finishedJobsConclusion,
+  markStatus,
+  toConclusion,
+} from "./conclusion";
 import { traceJob } from "./job";
 import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
 import type { TestReport } from "./test-trace";

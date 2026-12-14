@@ -40575,17 +40575,6 @@ const ATTR_CICD_PIPELINE_ACTION_NAME = 'cicd.pipeline.action.name';
  */
 const CICD_PIPELINE_ACTION_NAME_VALUE_RUN = "RUN";
 /**
- * The human readable name of the pipeline within a CI/CD system.
- *
- * @example Build and Test
- * @example Lint
- * @example Deploy Go Project
- * @example deploy_to_environment
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-const ATTR_CICD_PIPELINE_NAME = 'cicd.pipeline.name';
-/**
  * The result of a pipeline run.
  *
  * @example success
@@ -55311,7 +55300,6 @@ function runContextToResource(workflowRun, defaultBranch, attributeNames) {
         "cicd.system.name": "github_actions",
         ...(defaultBranch ? { "cicd.default_branch": defaultBranch } : {}),
         ...(isOnDefaultBranch === undefined ? {} : { "cicd.pipeline.run.on_default_branch": isOnDefaultBranch }),
-        "cicd.pipeline.name": workflowRun.name ?? undefined,
         "cicd.pipeline.run.id": String(workflowRun.id),
         "cicd.pipeline.run.attempt": workflowRun.run_attempt ?? 1,
         "cicd.pipeline.run.trigger": toTrigger(workflowRun.event),
@@ -57913,11 +57901,18 @@ function isError(conclusion) {
 function conclusionToAttributes(level, conclusion) {
     return { "cicd.level": level, "cicd.conclusion": conclusion, return_code: conclusion };
 }
-/** The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it. */
-function markError(span, conclusion, message) {
+/**
+ * The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it.
+ * A successful span is OK: groundcover reads an Unset span's `return_code` by the protocol its name
+ * suggests, so a passing step named "grpc…" would otherwise show as an error.
+ */
+function markStatus(span, conclusion, message) {
     if (isError(conclusion)) {
         span.setStatus({ code: distExports$9.SpanStatusCode.ERROR, ...(message ? { message } : {}) });
         span.setAttribute(ATTR_ERROR_TYPE, conclusion);
+    }
+    else if (conclusion === "success") {
+        span.setStatus({ code: distExports$9.SpanStatusCode.OK });
     }
 }
 
@@ -57946,7 +57941,7 @@ function traceStep(step, logLines, job, attributeNames = "both") {
         ...legacy(attributeNames, legacyStepAttributes(completedStep)),
     };
     tracer.startActiveSpan(step.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
-        markError(span, conclusion);
+        markStatus(span, conclusion);
         if (logLines && logLines.length > 0) {
             const logger = distExports$9.logs.getLogger("otel-cicd-export-action");
             const activeContext = distExports$9.context.active();
@@ -58037,7 +58032,7 @@ function traceTestCase(testCase, job, tracer, startTime, attributeNames) {
         startTime,
         kind: distExports$9.SpanKind.INTERNAL,
     });
-    markError(span, conclusion, testCase.message);
+    markStatus(span, conclusion, testCase.message);
     if (conclusion === "failure") {
         emitTestFailureLog(testCase, job, span, startTime, attributeNames);
     }
@@ -58270,7 +58265,7 @@ function traceJob(job, annotations, jobLog, testReports, attributeNames = "both"
         ...legacy(attributeNames, annotationsToAttributes(annotations)),
     };
     tracer.startActiveSpan(job.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
-        markError(span, conclusion);
+        markStatus(span, conclusion);
         const steps = job.steps ?? [];
         const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
         const correlated = logLines.length > 0 ? correlateLogsByStep(logLines, steps) : undefined;
@@ -58431,7 +58426,7 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
     const pipelineName = workflowRun.name;
     const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
     return tracer.startActiveSpan(spanName, spanOptions, activeContext, (rootSpan) => {
-        markError(rootSpan, conclusion);
+        markStatus(rootSpan, conclusion);
         if (jobs.length > 0) {
             // "Queued" runs from the run's start to the first job a runner picked up after it. A re-run
             // of failed jobs starts at the re-run, but the jobs it carries over from earlier attempts
@@ -58442,6 +58437,7 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
             }, Infinity);
             if (Number.isFinite(earliestStart)) {
                 const queuedSpan = tracer.startSpan("Queued", { startTime, attributes: conclusionToAttributes("queue", "success") }, distExports$9.context.active());
+                markStatus(queuedSpan, "success");
                 queuedSpan.end(new Date(earliestStart));
             }
         }
@@ -58511,7 +58507,6 @@ function workflowRunToAttributes(workflowRun, prLabels, attributeNames) {
 /** Everything 4.2.0 sent on the run span. */
 function legacyWorkflowRunAttributes(workflowRun, prLabels) {
     return {
-        [ATTR_CICD_PIPELINE_NAME]: workflowRun.name ?? undefined,
         [ATTR_CICD_PIPELINE_RUN_ID]: String(workflowRun.id),
         "github.workflow_id": workflowRun.workflow_id,
         "github.run_id": workflowRun.id,
