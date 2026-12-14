@@ -337,6 +337,7 @@ async function run(): Promise<void> {
     const defaultBranch = await fetchDefaultBranch(ghToken);
 
     core.info(`Create tracer provider for ${otlpEndpoint}`);
+    const workloadName = workload || workflowRun.name || `${workflowRun.workflow_id}`;
     const attributes: Attributes = {
       [ATTR_SERVICE_NAME]: otelServiceName || workflowRun.name || `${workflowRun.workflow_id}`,
       [ATTR_SERVICE_INSTANCE_ID]: [
@@ -347,7 +348,10 @@ async function run(): Promise<void> {
       ].join("/"),
       [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
       ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-      workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
+      workload: workloadName,
+      "cicd.pipeline.name": workloadName,
+      // groundcover shows gc.instance as the instance.
+      "gc.instance": String(workflowRun.id),
       "groundcover.github_action.name": "groundcover-github-action",
       "groundcover.github_action.version": ACTION_VERSION,
       ...(env ? { env } : {}),

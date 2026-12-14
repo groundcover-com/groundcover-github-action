@@ -132,7 +132,10 @@ describe("traceStep", () => {
     const jobId = 10;
     const jobName = "Build";
 
-    traceStep(buildStep({ name: "Run tests", number: 3, conclusion: "success" }), undefined, jobId, jobName);
+    traceStep(buildStep({ name: "Run tests", number: 3, conclusion: "success" }), undefined, {
+      id: jobId,
+      name: jobName,
+    });
 
     const span = exporter.getFinishedSpans()[0];
     expect(span?.attributes[ATTR_CICD_PIPELINE_TASK_NAME]).toBe(jobName);

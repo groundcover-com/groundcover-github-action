@@ -62,8 +62,9 @@ function isError(conclusion: Conclusion | undefined): conclusion is "failure" | 
   return conclusion === "failure" || conclusion === "timed_out";
 }
 
+/** groundcover shows `return_code` as the span's status code. */
 function conclusionToAttributes(level: string, conclusion: Conclusion | undefined): Attributes {
-  return { "cicd.level": level, "cicd.conclusion": conclusion };
+  return { "cicd.level": level, "cicd.conclusion": conclusion, return_code: conclusion };
 }
 
 /** The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it. */

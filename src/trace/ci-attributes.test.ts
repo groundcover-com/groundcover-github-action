@@ -70,9 +70,11 @@ interface ExportedRun {
 }
 
 // DX-842's "Keys in canonical mode" table, by the span or log record each key may appear on.
-// The job a span or log record belongs to: every level under the job carries its name and run id.
-const JOB_IDENTITY = ["cicd.pipeline.task.name", "cicd.pipeline.task.run.id"];
-const OUTCOME = ["cicd.level", "cicd.conclusion"];
+// The job a span or log record belongs to: every level under the job carries its name and run id,
+// and the runner it ran on as host.*.
+const JOB_IDENTITY = ["cicd.pipeline.task.name", "cicd.pipeline.task.run.id", "host.name", "host.id", "host.type"];
+// return_code repeats cicd.conclusion: groundcover shows it as the span's status code.
+const OUTCOME = ["cicd.level", "cicd.conclusion", "return_code"];
 const TESTS_ROLLUP = ["suites", "total", "passed", "failed", "skipped", "errors", "duration"].map(
   (count) => `cicd.tests.${count}`,
 );
@@ -389,7 +391,7 @@ describe("CI attribute names", () => {
       });
     });
 
-    it("identifies the job with cicd.pipeline.task.* and cicd.worker.*", () => {
+    it("identifies the job with cicd.pipeline.task.* and cicd.worker.*, and its runner as host.*", () => {
       const labels = ["ubuntu-latest", "x64"];
       const job = aJobContext({ labels, conclusion: "success" });
 
@@ -398,12 +400,24 @@ describe("CI attribute names", () => {
       expect(span.attributes).toMatchObject({
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
+        "host.name": job.runner_name,
+        "host.id": String(job.runner_id),
+        "host.type": job.labels.join(", "),
         "cicd.pipeline.task.run.result": "success",
         "cicd.pipeline.task.run.url.full": job.html_url,
         "cicd.worker.id": String(job.runner_id),
         "cicd.worker.name": job.runner_name,
         "cicd.worker.labels": labels.join(", "),
       });
+    });
+
+    it("repeats each span's cicd.conclusion as return_code, groundcover's status code", () => {
+      const exported = exportRun("canonical", { job: aJobContext({ conclusion: "failure" }) });
+
+      for (const span of exported.spans) {
+        expect(span.attributes["return_code"]).toBe(span.attributes["cicd.conclusion"]);
+      }
+      expect(exported.job.attributes["return_code"]).toBe("failure");
     });
 
     it("records the job's wait for a runner in seconds", () => {
@@ -487,6 +501,9 @@ describe("CI attribute names", () => {
       expect(logs.find((log) => log.body === message)?.attributes).toEqual({
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
+        "host.name": job.runner_name,
+        "host.id": String(job.runner_id),
+        "host.type": job.labels.join(", "),
         "cicd.pipeline.task.run.result": "success",
         "cicd.pipeline.task.run.url.full": job.html_url,
       });
@@ -517,6 +534,7 @@ describe("CI attribute names", () => {
       expect(exported.spanNamed(passed.name).attributes).toEqual({
         "cicd.level": "test",
         "cicd.conclusion": "success",
+        return_code: "success",
         ...jobIdentityOf(exported.job.attributes),
         "test.case.name": `${passed.classname}.${passed.name}`,
         "test.case.result.status": "pass",

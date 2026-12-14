@@ -3,7 +3,7 @@ import type { components } from "@octokit/openapi-types";
 import { type Attributes, context, logs, SpanKind, trace } from "@opentelemetry/api";
 import { type ParsedLogLine, mergeLogLines } from "./job";
 import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
-import { type AttributeNames, legacy, taskIdentity } from "./run-context";
+import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
 import {
   ATTR_CICD_PIPELINE_TASK_RUN_RESULT,
   CICD_PIPELINE_TASK_RUN_RESULT_VALUE_CANCELLATION,
@@ -19,8 +19,7 @@ type CompletedStep = Step & { started_at: string; completed_at: string };
 function traceStep(
   step: Step,
   logLines?: ParsedLogLine[],
-  jobId?: number,
-  jobName?: string,
+  job?: TaskJob,
   attributeNames: AttributeNames = "both",
 ): void {
   const tracer = trace.getTracer("otel-cicd-export-action");
@@ -39,9 +38,8 @@ function traceStep(
   const startTime = new Date(completedStep.started_at);
   const completedTime = new Date(completedStep.completed_at);
   const conclusion = toConclusion(step.conclusion);
-  const job = jobId != null && jobName != null ? taskIdentity(jobId, jobName) : {};
   const identity = {
-    ...job,
+    ...(job ? taskIdentity(job) : {}),
     "cicd.pipeline.task.step.name": step.name,
     "cicd.pipeline.task.step.number": step.number,
   };
@@ -69,8 +67,8 @@ function traceStep(
           ...identity,
           ...legacy(attributeNames, {
             [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
-            "github.job.id": jobId,
-            "github.job.name": jobName,
+            "github.job.id": job?.id,
+            "github.job.name": job?.name,
             "github.job.step.name": step.name,
             "github.job.step.number": step.number,
           }),

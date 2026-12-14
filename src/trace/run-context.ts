@@ -25,9 +25,27 @@ function legacy(attributeNames: AttributeNames, attributes: Attributes): Attribu
   return attributeNames === "both" ? attributes : {};
 }
 
-/** `cicd.pipeline.task.*` always means the job, on every span and log record under it. */
-function taskIdentity(jobId: number, jobName: string): Attributes {
-  return { "cicd.pipeline.task.name": jobName, "cicd.pipeline.task.run.id": String(jobId) };
+/** The job, and the runner it ran on when the job says. */
+interface TaskJob {
+  id: number;
+  name: string;
+  runner_id?: number | null;
+  runner_name?: string | null;
+  labels?: string[];
+}
+
+/**
+ * `cicd.pipeline.task.*` always means the job, on every span and log record under it. `host.*` is the
+ * runner: groundcover shows a log record's `host.name` as its host.
+ */
+function taskIdentity(job: TaskJob): Attributes {
+  return {
+    "cicd.pipeline.task.name": job.name,
+    "cicd.pipeline.task.run.id": String(job.id),
+    ...(job.runner_name ? { "host.name": job.runner_name } : {}),
+    ...(job.runner_id ? { "host.id": String(job.runner_id) } : {}),
+    ...(job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
+  };
 }
 
 function toTrigger(event: string): string {
@@ -138,6 +156,7 @@ export {
   parseAttributeNames,
   runContextToResource,
   taskIdentity,
+  type TaskJob,
   toTrigger,
   type AttributeNames,
 };

@@ -55222,9 +55222,18 @@ function parseAttributeNames(raw) {
 function legacy(attributeNames, attributes) {
     return attributeNames === "both" ? attributes : {};
 }
-/** `cicd.pipeline.task.*` always means the job, on every span and log record under it. */
-function taskIdentity(jobId, jobName) {
-    return { "cicd.pipeline.task.name": jobName, "cicd.pipeline.task.run.id": String(jobId) };
+/**
+ * `cicd.pipeline.task.*` always means the job, on every span and log record under it. `host.*` is the
+ * runner: groundcover shows a log record's `host.name` as its host.
+ */
+function taskIdentity(job) {
+    return {
+        "cicd.pipeline.task.name": job.name,
+        "cicd.pipeline.task.run.id": String(job.id),
+        ...(job.runner_name ? { "host.name": job.runner_name } : {}),
+        ...(job.runner_id ? { "host.id": String(job.runner_id) } : {}),
+        ...(job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
+    };
 }
 function toTrigger(event) {
     switch (event) {
@@ -57900,8 +57909,9 @@ function reportConclusion(cases) {
 function isError(conclusion) {
     return conclusion === "failure" || conclusion === "timed_out";
 }
+/** groundcover shows `return_code` as the span's status code. */
 function conclusionToAttributes(level, conclusion) {
-    return { "cicd.level": level, "cicd.conclusion": conclusion };
+    return { "cicd.level": level, "cicd.conclusion": conclusion, return_code: conclusion };
 }
 /** The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it. */
 function markError(span, conclusion, message) {
@@ -57911,7 +57921,7 @@ function markError(span, conclusion, message) {
     }
 }
 
-function traceStep(step, logLines, jobId, jobName, attributeNames = "both") {
+function traceStep(step, logLines, job, attributeNames = "both") {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     if (!(step.completed_at && step.started_at)) {
         info(`Step ${step.name} is not completed yet.`);
@@ -57925,9 +57935,8 @@ function traceStep(step, logLines, jobId, jobName, attributeNames = "both") {
     const startTime = new Date(completedStep.started_at);
     const completedTime = new Date(completedStep.completed_at);
     const conclusion = toConclusion(step.conclusion);
-    const job = jobId != null && jobName != null ? taskIdentity(jobId, jobName) : {};
     const identity = {
-        ...job,
+        ...(job ? taskIdentity(job) : {}),
         "cicd.pipeline.task.step.name": step.name,
         "cicd.pipeline.task.step.number": step.number,
     };
@@ -57952,8 +57961,8 @@ function traceStep(step, logLines, jobId, jobName, attributeNames = "both") {
                     ...identity,
                     ...legacy(attributeNames, {
                         [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
-                        "github.job.id": jobId,
-                        "github.job.name": jobName,
+                        "github.job.id": job?.id,
+                        "github.job.name": job?.name,
                         "github.job.step.name": step.name,
                         "github.job.step.number": step.number,
                     }),
@@ -58050,7 +58059,7 @@ function reportToAttributes(report, job, attributeNames) {
     const conclusion = reportConclusion(report.cases);
     return {
         ...conclusionToAttributes("test_report", conclusion),
-        ...taskIdentity(job.id, job.name),
+        ...taskIdentity(job),
         "cicd.test_report.name": report.name,
         "cicd.tests.suites": summary.suites,
         "cicd.tests.total": summary.total,
@@ -58097,7 +58106,7 @@ function emitTestFailureLog(testCase, job, span, startTime, attributeNames) {
         severityText: "ERROR",
         context: distExports$9.trace.setSpan(distExports$9.context.active(), span),
         attributes: {
-            ...taskIdentity(job.id, job.name),
+            ...taskIdentity(job),
             ...testCaseIdentity(testCase),
             ...legacy(attributeNames, {
                 "test.name": testCase.name,
@@ -58123,7 +58132,7 @@ const CASE_RESULT_STATUS = { passed: "pass", failed: "fail", error: "fail", skip
 function testCaseToAttributes(testCase, job, attributeNames) {
     const resultStatus = CASE_RESULT_STATUS[testCase.status];
     return {
-        ...taskIdentity(job.id, job.name),
+        ...taskIdentity(job),
         ...testCaseIdentity(testCase),
         ...(resultStatus ? { "test.case.result.status": resultStatus } : {}),
         "cicd.test.leaf": testCase.leaf,
@@ -58227,7 +58236,7 @@ function mergeLogLines(logLines) {
     }
     return { timestamp, body, severityNumber, severityText };
 }
-function emitJobLogs(logLines, jobId, jobName, conclusion, htmlUrl, attributeNames = "both") {
+function emitJobLogs(logLines, job, conclusion, htmlUrl, attributeNames = "both") {
     const logger = distExports$9.logs.getLogger("otel-cicd-export-action");
     const activeContext = distExports$9.context.active();
     const merged = mergeLogLines(logLines);
@@ -58238,10 +58247,10 @@ function emitJobLogs(logLines, jobId, jobName, conclusion, htmlUrl, attributeNam
         severityText: merged.severityText,
         context: activeContext,
         attributes: {
-            ...taskIdentity(jobId, jobName),
+            ...taskIdentity(job),
             [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
             [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
-            ...legacy(attributeNames, { "github.job.id": jobId, "github.job.name": jobName }),
+            ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
         },
     });
 }
@@ -58267,11 +58276,11 @@ function traceJob(job, annotations, jobLog, testReports, attributeNames = "both"
         const correlated = logLines.length > 0 ? correlateLogsByStep(logLines, steps) : undefined;
         for (const step of steps) {
             const stepLogs = correlated?.byStep.get(step.number);
-            traceStep(step, stepLogs, job.id, job.name, attributeNames);
+            traceStep(step, stepLogs, job, attributeNames);
         }
         // Emit unmatched log lines at job level as fallback
         if (correlated && correlated.unmatched.length > 0) {
-            emitJobLogs(correlated.unmatched, job.id, job.name, job.conclusion, job.html_url, attributeNames);
+            emitJobLogs(correlated.unmatched, job, job.conclusion, job.html_url, attributeNames);
         }
         emitAnnotationLogs(annotations ?? [], completedJob, attributeNames);
         if (testReports && testReports.length > 0) {
@@ -58303,7 +58312,7 @@ function emitAnnotationLogs(annotations, job, attributeNames) {
             ...annotationSeverity(annotation.annotation_level),
             context: activeContext,
             attributes: {
-                ...taskIdentity(job.id, job.name),
+                ...taskIdentity(job),
                 [ATTR_CODE_FILE_PATH]: annotation.path,
                 [ATTR_CODE_LINE_NUMBER]: annotation.start_line,
                 ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
@@ -58324,7 +58333,7 @@ function jobToAttributes(job, attributeNames) {
     }
     const labels = job.labels.join(", ");
     return {
-        ...taskIdentity(job.id, job.name),
+        ...taskIdentity(job),
         [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(job.conclusion),
         [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: job.html_url ?? undefined,
         [ATTR_CICD_PIPELINE_TASK_TYPE]: taskType,
@@ -107501,6 +107510,7 @@ async function run() {
             (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
         const defaultBranch = await fetchDefaultBranch(ghToken);
         info(`Create tracer provider for ${otlpEndpoint}`);
+        const workloadName = workload || workflowRun.name || `${workflowRun.workflow_id}`;
         const attributes = {
             [ATTR_SERVICE_NAME]: otelServiceName || workflowRun.name || `${workflowRun.workflow_id}`,
             [ATTR_SERVICE_INSTANCE_ID]: [
@@ -107511,7 +107521,10 @@ async function run() {
             ].join("/"),
             [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
             ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-            workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
+            workload: workloadName,
+            "cicd.pipeline.name": workloadName,
+            // groundcover shows gc.instance as the instance.
+            "gc.instance": String(workflowRun.id),
             "groundcover.github_action.name": "groundcover-github-action",
             "groundcover.github_action.version": version,
             ...(env ? { env } : {}),

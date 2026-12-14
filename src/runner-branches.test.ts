@@ -365,6 +365,8 @@ describe("run branch coverage", () => {
         "github.repository": repository.full_name,
         "service.version": "abc",
         workload: "22",
+        "cicd.pipeline.name": "22",
+        "gc.instance": String(workflowRun.id),
         env: "prod",
         "groundcover.github_action.name": "groundcover-github-action",
         "groundcover.github_action.version": "0.0.0-test",
@@ -473,6 +475,8 @@ describe("run branch coverage", () => {
       expect.objectContaining({
         "service.name": "svc-input",
         workload: "payments",
+        "cicd.pipeline.name": "payments",
+        "gc.instance": String(workflowRun.id),
         "service.instance.id": `${repository.full_name}/${workflowRun.workflow_id}/${workflowRun.id}/${workflowRun.run_attempt}`,
       }),
     );
