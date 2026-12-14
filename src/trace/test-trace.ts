@@ -1,11 +1,9 @@
 import { type Attributes, context, logs, SeverityNumber, type Span, SpanKind, trace } from "@opentelemetry/api";
 import { summarizeTestCases, type TestCase } from "../test-results";
-import { conclusionToAttributes, markError, reportConclusion, testConclusion } from "./conclusion";
-import { type AttributeNames, legacy, taskIdentity } from "./run-context";
+import { conclusionToAttributes, markStatus, reportConclusion, testConclusion } from "./conclusion";
+import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
 
-interface TestCaseJobContext {
-  id: number;
-  name: string;
+interface TestCaseJobContext extends TaskJob {
   run_id: number;
   run_attempt?: number;
   head_sha: string;
@@ -69,7 +67,7 @@ function traceTestCase(
     kind: SpanKind.INTERNAL,
   });
 
-  markError(span, conclusion, testCase.message);
+  markStatus(span, conclusion, testCase.message);
   if (conclusion === "failure") {
     emitTestFailureLog(testCase, job, span, startTime, attributeNames);
   }
@@ -94,7 +92,7 @@ function reportToAttributes(report: TestReport, job: TestCaseJobContext, attribu
   const conclusion = reportConclusion(report.cases);
   return {
     ...conclusionToAttributes("test_report", conclusion),
-    ...taskIdentity(job.id, job.name),
+    ...taskIdentity(job),
     "cicd.test_report.name": report.name,
     "cicd.tests.suites": summary.suites,
     "cicd.tests.total": summary.total,
@@ -150,7 +148,7 @@ function emitTestFailureLog(
     severityText: "ERROR",
     context: trace.setSpan(context.active(), span),
     attributes: {
-      ...taskIdentity(job.id, job.name),
+      ...taskIdentity(job),
       ...testCaseIdentity(testCase),
       ...legacy(attributeNames, {
         "test.name": testCase.name,
@@ -179,7 +177,7 @@ const CASE_RESULT_STATUS = { passed: "pass", failed: "fail", error: "fail", skip
 function testCaseToAttributes(testCase: TestCase, job: TestCaseJobContext, attributeNames: AttributeNames): Attributes {
   const resultStatus = CASE_RESULT_STATUS[testCase.status];
   return {
-    ...taskIdentity(job.id, job.name),
+    ...taskIdentity(job),
     ...testCaseIdentity(testCase),
     ...(resultStatus ? { "test.case.result.status": resultStatus } : {}),
     "cicd.test.leaf": testCase.leaf,

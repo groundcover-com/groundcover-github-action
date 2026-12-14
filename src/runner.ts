@@ -9,7 +9,13 @@ import type { TestReport } from "./trace/test-trace";
 import { collectTestCasesFromArtifacts } from "./test-artifacts";
 import { type AttributeNames, parseAttributeNames, runContextToResource } from "./trace/run-context";
 import { traceWorkflowRun } from "./trace/workflow";
-import { createLoggerProvider, createTracerProvider, extractParentContext, stringToRecord } from "./tracer";
+import {
+  createLoggerProvider,
+  createTracerProvider,
+  extractParentContext,
+  SOURCE_ATTRIBUTES,
+  stringToRecord,
+} from "./tracer";
 import {
   getDefaultBranch,
   getJobsAnnotations,
@@ -20,6 +26,9 @@ import {
   upsertPrTraceComment,
 } from "./github";
 import { version as ACTION_VERSION } from "../package.json";
+
+/** Set from the run and the workload input; extraAttributes can't override them. */
+const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance"];
 
 function isOctokitError(err: unknown): err is RequestError {
   return err instanceof RequestError;
@@ -255,6 +264,18 @@ async function run(): Promise<void> {
     const otelServiceName = core.getInput("otelServiceName") || process.env["OTEL_SERVICE_NAME"] || "";
     const runId = Number.parseInt(core.getInput("runId") || `${context.runId}`, 10);
     const extraAttributes = stringToRecord(core.getInput("extraAttributes"));
+    const ignoredAttributes = SOURCE_ATTRIBUTES.filter((key) => key in extraAttributes);
+    if (ignoredAttributes.length > 0) {
+      core.warning(
+        `extraAttributes can't set ${ignoredAttributes.join(", ")}: groundcover always shows this action's data with source=ci.`,
+      );
+    }
+    const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
+    if (lockedAttributes.length > 0) {
+      core.warning(
+        `extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload and gc.instance is the run id.`,
+      );
+    }
     const testResultsGlob = core.getInput("testResultsGlob");
     const testResultsArtifactPrefix = core.getInput("testResultsArtifactPrefix");
     const maxFailureMessageLength = parsePositiveInteger(
@@ -325,6 +346,7 @@ async function run(): Promise<void> {
     const defaultBranch = await fetchDefaultBranch(ghToken);
 
     core.info(`Create tracer provider for ${otlpEndpoint}`);
+    const workloadName = workload || workflowRun.name || `${workflowRun.workflow_id}`;
     const attributes: Attributes = {
       [ATTR_SERVICE_NAME]: otelServiceName || workflowRun.name || `${workflowRun.workflow_id}`,
       [ATTR_SERVICE_INSTANCE_ID]: [
@@ -335,12 +357,16 @@ async function run(): Promise<void> {
       ].join("/"),
       [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
       ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-      source: "github-actions",
-      workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
+      workload: workloadName,
       "groundcover.github_action.name": "groundcover-github-action",
       "groundcover.github_action.version": ACTION_VERSION,
       ...(env ? { env } : {}),
       ...extraAttributes,
+      // After extraAttributes, which can't change them. extraAttributes may set workload, and
+      // cicd.pipeline.name follows it.
+      "cicd.pipeline.name": extraAttributes["workload"] || workloadName,
+      // groundcover shows gc.instance as the instance.
+      "gc.instance": String(workflowRun.id),
     };
     const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
 

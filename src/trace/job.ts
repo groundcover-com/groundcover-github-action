@@ -17,8 +17,8 @@ import {
   CICD_PIPELINE_TASK_TYPE_VALUE_TEST,
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_CODE_FILE_PATH, ATTR_CODE_LINE_NUMBER } from "@opentelemetry/semantic-conventions";
-import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
-import { type AttributeNames, legacy, taskIdentity } from "./run-context";
+import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
+import { type AttributeNames, legacy, ranOnRunner, type TaskJob, taskIdentity } from "./run-context";
 import { traceStep } from "./step";
 import { traceTestReports, type TestReport } from "./test-trace";
 
@@ -138,8 +138,7 @@ function mergeLogLines(logLines: ParsedLogLine[]): ParsedLogLine {
 
 function emitJobLogs(
   logLines: ParsedLogLine[],
-  jobId: number,
-  jobName: string,
+  job: TaskJob,
   conclusion: components["schemas"]["job"]["conclusion"],
   htmlUrl: string | null,
   attributeNames: AttributeNames = "both",
@@ -155,10 +154,10 @@ function emitJobLogs(
     severityText: merged.severityText,
     context: activeContext,
     attributes: {
-      ...taskIdentity(jobId, jobName),
+      ...taskIdentity(job),
       [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
       [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
-      ...legacy(attributeNames, { "github.job.id": jobId, "github.job.name": jobName }),
+      ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
     },
   });
 }
@@ -188,7 +187,7 @@ function traceJob(
   };
 
   tracer.startActiveSpan(job.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
-    markError(span, conclusion);
+    markStatus(span, conclusion);
 
     const steps = job.steps ?? [];
     const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
@@ -196,12 +195,12 @@ function traceJob(
 
     for (const step of steps) {
       const stepLogs = correlated?.byStep.get(step.number);
-      traceStep(step, stepLogs, job.id, job.name, attributeNames);
+      traceStep(step, stepLogs, job, attributeNames);
     }
 
     // Emit unmatched log lines at job level as fallback
     if (correlated && correlated.unmatched.length > 0) {
-      emitJobLogs(correlated.unmatched, job.id, job.name, job.conclusion, job.html_url, attributeNames);
+      emitJobLogs(correlated.unmatched, job, job.conclusion, job.html_url, attributeNames);
     }
 
     emitAnnotationLogs(annotations ?? [], completedJob, attributeNames);
@@ -246,7 +245,7 @@ function emitAnnotationLogs(
       ...annotationSeverity(annotation.annotation_level),
       context: activeContext,
       attributes: {
-        ...taskIdentity(job.id, job.name),
+        ...taskIdentity(job),
         [ATTR_CODE_FILE_PATH]: annotation.path,
         [ATTR_CODE_LINE_NUMBER]: annotation.start_line,
         ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
@@ -267,13 +266,18 @@ function jobToAttributes(job: CompletedJob, attributeNames: AttributeNames): Att
 
   const labels = job.labels.join(", ");
   return {
-    ...taskIdentity(job.id, job.name),
+    ...taskIdentity(job),
     [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(job.conclusion),
     [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: job.html_url ?? undefined,
     [ATTR_CICD_PIPELINE_TASK_TYPE]: taskType,
-    [ATTR_CICD_WORKER_ID]: job.runner_id == null ? undefined : String(job.runner_id),
-    [ATTR_CICD_WORKER_NAME]: job.runner_name ?? undefined,
-    "cicd.worker.labels": labels,
+    // A job that never got a runner has no worker.
+    ...(ranOnRunner(job)
+      ? {
+          [ATTR_CICD_WORKER_ID]: job.runner_id ? String(job.runner_id) : undefined,
+          [ATTR_CICD_WORKER_NAME]: job.runner_name || undefined,
+          "cicd.worker.labels": labels || undefined,
+        }
+      : {}),
     // Skipped and post jobs can report started_at before created_at.
     "cicd.pipeline.task.queue_seconds": Math.max(
       0,

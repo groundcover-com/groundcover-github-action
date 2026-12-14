@@ -284,7 +284,7 @@ describe("traceJob", () => {
 
     tracer.startActiveSpan("job-log-test", (span) => {
       activeSpanContext = context.active();
-      emitJobLogs(logLines, 10, "Build", "success", "https://github.com/org/repo/actions/runs/1/jobs/10");
+      emitJobLogs(logLines, { id: 10, name: "Build" }, "success", "https://github.com/org/repo/actions/runs/1/jobs/10");
       span.end();
     });
 
@@ -621,6 +621,9 @@ describe("traceJob", () => {
         attributes: {
           [ATTR_CICD_PIPELINE_TASK_NAME]: job.name,
           [ATTR_CICD_PIPELINE_TASK_RUN_ID]: String(job.id),
+          "host.name": "runner-1",
+          "host.id": "1",
+          "host.type": "ubuntu-latest",
           [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS,
           "cicd.pipeline.task.step.name": setup.name,
           "cicd.pipeline.task.step.number": setup.number,
@@ -637,6 +640,9 @@ describe("traceJob", () => {
         attributes: {
           [ATTR_CICD_PIPELINE_TASK_NAME]: job.name,
           [ATTR_CICD_PIPELINE_TASK_RUN_ID]: String(job.id),
+          "host.name": "runner-1",
+          "host.id": "1",
+          "host.type": "ubuntu-latest",
           [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS,
           "cicd.pipeline.task.step.name": npm.name,
           "cicd.pipeline.task.step.number": npm.number,
@@ -655,6 +661,9 @@ describe("traceJob", () => {
         attributes: {
           [ATTR_CICD_PIPELINE_TASK_NAME]: job.name,
           [ATTR_CICD_PIPELINE_TASK_RUN_ID]: String(job.id),
+          "host.name": "runner-1",
+          "host.id": "1",
+          "host.type": "ubuntu-latest",
           [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: CICD_PIPELINE_TASK_RUN_RESULT_VALUE_SUCCESS,
           [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: "https://github.com/acme/repo/actions/runs/20/job/10",
           "github.job.id": 10,

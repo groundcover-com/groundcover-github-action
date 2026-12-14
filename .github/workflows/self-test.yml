@@ -4,6 +4,13 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
+  # Export a chosen run with this workflow's ref, e.g. to test a branch end to end:
+  #   gh workflow run self-test.yml --ref <branch> -f runId=<run id>
+  workflow_dispatch:
+    inputs:
+      runId:
+        description: ID of the workflow run to export
+        required: true
 
 permissions:
   actions: read
@@ -14,7 +21,7 @@ permissions:
 
 jobs:
   self-test:
-    if: github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -24,6 +31,6 @@ jobs:
           apiKey: ${{ secrets.GC_API_KEY }}
           exportLogs: "true"
           githubToken: ${{ secrets.GITHUB_TOKEN }}
-          runId: ${{ github.event.workflow_run.id }}
+          runId: ${{ github.event.workflow_run.id || inputs.runId }}
         env:
           OTEL_CONSOLE_ONLY: ${{ secrets.GC_ENDPOINT == '' && 'true' || 'false' }}

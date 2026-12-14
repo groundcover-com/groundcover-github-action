@@ -2,7 +2,6 @@ import type { components } from "@octokit/openapi-types";
 import { type Attributes, type Context, context, ROOT_CONTEXT, SpanKind, trace } from "@opentelemetry/api";
 import {
   ATTR_CICD_PIPELINE_ACTION_NAME,
-  ATTR_CICD_PIPELINE_NAME,
   ATTR_CICD_PIPELINE_RESULT,
   ATTR_CICD_PIPELINE_RUN_ID,
   ATTR_CICD_PIPELINE_RUN_STATE,
@@ -19,7 +18,13 @@ import {
   CICD_PIPELINE_RUN_STATE_VALUE_PENDING,
 } from "@opentelemetry/semantic-conventions/incubating";
 import type { TestResultsSummary } from "../test-results";
-import { type Conclusion, conclusionToAttributes, finishedJobsConclusion, markError, toConclusion } from "./conclusion";
+import {
+  type Conclusion,
+  conclusionToAttributes,
+  finishedJobsConclusion,
+  markStatus,
+  toConclusion,
+} from "./conclusion";
 import { traceJob } from "./job";
 import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
 import type { TestReport } from "./test-trace";
@@ -66,7 +71,7 @@ function traceWorkflowRun(
   const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
 
   return tracer.startActiveSpan(spanName, spanOptions, activeContext, (rootSpan) => {
-    markError(rootSpan, conclusion);
+    markStatus(rootSpan, conclusion);
 
     if (jobs.length > 0) {
       // "Queued" runs from the run's start to the first job a runner picked up after it. A re-run
@@ -82,6 +87,7 @@ function traceWorkflowRun(
           { startTime, attributes: conclusionToAttributes("queue", "success") },
           context.active(),
         );
+        markStatus(queuedSpan, "success");
         queuedSpan.end(new Date(earliestStart));
       }
     }
@@ -168,7 +174,6 @@ function legacyWorkflowRunAttributes(
   prLabels: Record<number, string[]>,
 ): Attributes {
   return {
-    [ATTR_CICD_PIPELINE_NAME]: workflowRun.name ?? undefined,
     [ATTR_CICD_PIPELINE_RUN_ID]: String(workflowRun.id),
     "github.workflow_id": workflowRun.workflow_id,
     "github.run_id": workflowRun.id,

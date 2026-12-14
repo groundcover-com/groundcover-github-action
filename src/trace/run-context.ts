@@ -25,9 +25,33 @@ function legacy(attributeNames: AttributeNames, attributes: Attributes): Attribu
   return attributeNames === "both" ? attributes : {};
 }
 
-/** `cicd.pipeline.task.*` always means the job, on every span and log record under it. */
-function taskIdentity(jobId: number, jobName: string): Attributes {
-  return { "cicd.pipeline.task.name": jobName, "cicd.pipeline.task.run.id": String(jobId) };
+/** The job, and the runner it ran on when the job says. */
+interface TaskJob {
+  id: number;
+  name: string;
+  runner_id?: number | null;
+  runner_name?: string | null;
+  labels?: string[];
+}
+
+/** A skipped job, or one cancelled before it started, never got a runner. */
+function ranOnRunner(job: TaskJob): boolean {
+  return Boolean(job.runner_name || job.runner_id);
+}
+
+/**
+ * `cicd.pipeline.task.*` always means the job, on every span and log record under it. `host.*` is the
+ * runner: groundcover shows a log record's `host.name` as its host. A job that never got a runner,
+ * like a skipped one, has no host.
+ */
+function taskIdentity(job: TaskJob): Attributes {
+  return {
+    "cicd.pipeline.task.name": job.name,
+    "cicd.pipeline.task.run.id": String(job.id),
+    ...(job.runner_name ? { "host.name": job.runner_name } : {}),
+    ...(job.runner_id ? { "host.id": String(job.runner_id) } : {}),
+    ...(ranOnRunner(job) && job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
+  };
 }
 
 function toTrigger(event: string): string {
@@ -119,7 +143,6 @@ function runContextToResource(
     "cicd.system.name": "github_actions",
     ...(defaultBranch ? { "cicd.default_branch": defaultBranch } : {}),
     ...(isOnDefaultBranch === undefined ? {} : { "cicd.pipeline.run.on_default_branch": isOnDefaultBranch }),
-    "cicd.pipeline.name": workflowRun.name ?? undefined,
     "cicd.pipeline.run.id": String(workflowRun.id),
     "cicd.pipeline.run.attempt": workflowRun.run_attempt ?? 1,
     "cicd.pipeline.run.trigger": toTrigger(workflowRun.event),
@@ -137,7 +160,9 @@ export {
   legacy,
   parseAttributeNames,
   runContextToResource,
+  ranOnRunner,
   taskIdentity,
+  type TaskJob,
   toTrigger,
   type AttributeNames,
 };
