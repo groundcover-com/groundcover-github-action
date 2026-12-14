@@ -433,12 +433,53 @@ describe("run branch coverage", () => {
     await run();
 
     expect(core.warning).toHaveBeenCalledWith(
-      "extraAttributes can't set cicd.pipeline.name, gc.instance: cicd.pipeline.name is the workload and gc.instance is the run id.",
+      "extraAttributes can't set cicd.pipeline.name, gc.instance: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.",
     );
     expect(createTracerProvider).toHaveBeenCalledWith(
       "https://localhost",
       "Authorization=Bearer gc-secret",
       expect.objectContaining({ "cicd.pipeline.name": "payments", "gc.instance": "11", team: "platform" }),
+    );
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it("sets the namespace to the repository name, and extraAttributes can't change it", async () => {
+    core.getInput.mockImplementation((name: string) => {
+      if (name === "groundcoverEndpoint") return "https://localhost";
+      if (name === "apiKey") return "gc-secret";
+      if (name === "extraAttributes") return "service.namespace=a,k8s.namespace.name=b,team=platform";
+      return "";
+    });
+    stringToRecord.mockReturnValueOnce({ "service.namespace": "a", "k8s.namespace.name": "b", team: "platform" });
+    const repository = aRepository();
+    getWorkflowRun.mockResolvedValue({
+      id: 11,
+      workflow_id: 22,
+      run_attempt: 1,
+      name: "wf",
+      head_sha: "abc",
+      repository,
+      pull_requests: null,
+      updated_at: "2024-01-01T00:00:00Z",
+    });
+    listJobsForWorkflowRun.mockResolvedValue([]);
+    getJobsAnnotations.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+
+    await run();
+
+    expect(core.warning).toHaveBeenCalledWith(
+      "extraAttributes can't set service.namespace, k8s.namespace.name: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.",
+    );
+    expect(createTracerProvider).toHaveBeenCalledWith(
+      "https://localhost",
+      "Authorization=Bearer gc-secret",
+      expect.objectContaining({ "service.namespace": repository.name, team: "platform" }),
+    );
+    expect(createTracerProvider).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ "k8s.namespace.name": expect.anything() }),
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });

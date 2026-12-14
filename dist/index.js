@@ -107287,10 +107287,13 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.1.0";
+var version = "5.1.1";
 
-/** Set from the run and the workload input; extraAttributes can't override them. */
-const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance"];
+/**
+ * Set from the run and the workload input; extraAttributes can't override them. groundcover reads
+ * the namespace from k8s.namespace.name before service.namespace, so the action never sends it.
+ */
+const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance", "service.namespace", "k8s.namespace.name"];
 function isOctokitError(err) {
     return err instanceof RequestError;
 }
@@ -107475,7 +107478,7 @@ async function run() {
         }
         const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
         if (lockedAttributes.length > 0) {
-            warning(`extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload and gc.instance is the run id.`);
+            warning(`extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.`);
         }
         const testResultsGlob = getInput("testResultsGlob");
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
@@ -107536,12 +107539,14 @@ async function run() {
             "groundcover.github_action.name": "groundcover-github-action",
             "groundcover.github_action.version": version,
             ...(env ? { env } : {}),
-            ...extraAttributes,
+            ...Object.fromEntries(Object.entries(extraAttributes).filter(([key]) => key !== "k8s.namespace.name")),
             // After extraAttributes, which can't change them. extraAttributes may set workload, and
             // cicd.pipeline.name follows it.
             "cicd.pipeline.name": extraAttributes["workload"] || workloadName,
             // groundcover shows gc.instance as the instance.
             "gc.instance": String(workflowRun.id),
+            // groundcover shows service.namespace as the namespace.
+            "service.namespace": workflowRun.repository.name,
         };
         const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
         const hasLogs = exportLogs && Object.keys(jobLogs).length > 0;
