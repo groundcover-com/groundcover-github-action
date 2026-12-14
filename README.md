@@ -350,6 +350,8 @@ By default, the action sets:
 
 For groundcover users, `source`, `workload`, and `env` make it easier to filter and group CI/CD traces consistently with the rest of your telemetry.
 
+> **Upgrading from 5.0.x:** since 5.1.0, `source` is `ci` instead of `github-actions`, on traces, spans and logs. Update any dashboards, monitors or saved queries that filter on `source:github-actions` to `source:ci`. To keep sending the old value, set `extraAttributes: "source=github-actions"`, which overrides the default.
+
 ## Test Results
 
 If your workflow produces JUnit XML reports, set `testResultsGlob` to one or more comma-separated glob patterns. The action parses matching files and adds these workflow root span attributes:
