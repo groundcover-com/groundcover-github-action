@@ -27,8 +27,11 @@ import {
 } from "./github";
 import { version as ACTION_VERSION } from "../package.json";
 
-/** Set from the run and the workload input; extraAttributes can't override them. */
-const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance"];
+/**
+ * Set from the run and the workload input; extraAttributes can't override them. groundcover reads
+ * the namespace from k8s.namespace.name before service.namespace, so the action never sends it.
+ */
+const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance", "service.namespace", "k8s.namespace.name"];
 
 function isOctokitError(err: unknown): err is RequestError {
   return err instanceof RequestError;
@@ -273,7 +276,7 @@ async function run(): Promise<void> {
     const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
     if (lockedAttributes.length > 0) {
       core.warning(
-        `extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload and gc.instance is the run id.`,
+        `extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository (owner/repo).`,
       );
     }
     const testResultsGlob = core.getInput("testResultsGlob");
@@ -361,12 +364,14 @@ async function run(): Promise<void> {
       "groundcover.github_action.name": "groundcover-github-action",
       "groundcover.github_action.version": ACTION_VERSION,
       ...(env ? { env } : {}),
-      ...extraAttributes,
+      ...Object.fromEntries(Object.entries(extraAttributes).filter(([key]) => key !== "k8s.namespace.name")),
       // After extraAttributes, which can't change them. extraAttributes may set workload, and
       // cicd.pipeline.name follows it.
       "cicd.pipeline.name": extraAttributes["workload"] || workloadName,
       // groundcover shows gc.instance as the instance.
       "gc.instance": String(workflowRun.id),
+      // groundcover shows service.namespace as the namespace.
+      "service.namespace": workflowRun.repository.full_name,
     };
     const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
 

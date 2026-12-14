@@ -45,7 +45,7 @@ inputs:
     description: >
       Extra resource attributes as comma-separated key=value pairs.
       Example: "team=platform,region=us-east-1".
-      Can't set source, source_type, gc_source_type or telemetry.sdk.name: groundcover always shows this action's data with source=ci. Can't set cicd.pipeline.name (the workload) or gc.instance (the run id) either.
+      Can't set source, source_type, gc_source_type or telemetry.sdk.name: groundcover always shows this action's data with source=ci. Can't set cicd.pipeline.name (the workload), gc.instance (the run id), service.namespace (the repository, owner/repo) or k8s.namespace.name either.
     required: false
   testResultsGlob:
     description: >
