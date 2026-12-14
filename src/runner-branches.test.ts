@@ -407,6 +407,42 @@ describe("run branch coverage", () => {
     expect(core.setFailed).not.toHaveBeenCalled();
   });
 
+  it("keeps cicd.pipeline.name and gc.instance from the run, and warns when extraAttributes sets them", async () => {
+    core.getInput.mockImplementation((name: string) => {
+      if (name === "groundcoverEndpoint") return "https://localhost";
+      if (name === "apiKey") return "gc-secret";
+      if (name === "workload") return "payments";
+      if (name === "extraAttributes") return "cicd.pipeline.name=other,gc.instance=x,team=platform";
+      return "";
+    });
+    stringToRecord.mockReturnValueOnce({ "cicd.pipeline.name": "other", "gc.instance": "x", team: "platform" });
+    getWorkflowRun.mockResolvedValue({
+      id: 11,
+      workflow_id: 22,
+      run_attempt: 1,
+      name: "wf",
+      head_sha: "abc",
+      repository: aRepository(),
+      pull_requests: null,
+      updated_at: "2024-01-01T00:00:00Z",
+    });
+    listJobsForWorkflowRun.mockResolvedValue([]);
+    getJobsAnnotations.mockResolvedValue({});
+    getPRsLabels.mockResolvedValue({});
+
+    await run();
+
+    expect(core.warning).toHaveBeenCalledWith(
+      "extraAttributes can't set cicd.pipeline.name, gc.instance: cicd.pipeline.name is the workload and gc.instance is the run id.",
+    );
+    expect(createTracerProvider).toHaveBeenCalledWith(
+      "https://localhost",
+      "Authorization=Bearer gc-secret",
+      expect.objectContaining({ "cicd.pipeline.name": "payments", "gc.instance": "11", team: "platform" }),
+    );
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
   it("derives Authorization header from apiKey input", async () => {
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";

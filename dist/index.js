@@ -55213,15 +55213,17 @@ function legacy(attributeNames, attributes) {
 }
 /**
  * `cicd.pipeline.task.*` always means the job, on every span and log record under it. `host.*` is the
- * runner: groundcover shows a log record's `host.name` as its host.
+ * runner: groundcover shows a log record's `host.name` as its host. A job that never got a runner,
+ * like a skipped one, has no host.
  */
 function taskIdentity(job) {
+    const ranOnRunner = Boolean(job.runner_name || job.runner_id);
     return {
         "cicd.pipeline.task.name": job.name,
         "cicd.pipeline.task.run.id": String(job.id),
         ...(job.runner_name ? { "host.name": job.runner_name } : {}),
         ...(job.runner_id ? { "host.id": String(job.runner_id) } : {}),
-        ...(job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
+        ...(ranOnRunner && job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
     };
 }
 function toTrigger(event) {
@@ -107279,6 +107281,8 @@ class DeterministicIdGenerator {
 
 var version = "5.1.0";
 
+/** Set from the run and the workload input; extraAttributes can't override them. */
+const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance"];
 function isOctokitError(err) {
     return err instanceof RequestError;
 }
@@ -107461,6 +107465,10 @@ async function run() {
         if (ignoredAttributes.length > 0) {
             warning(`extraAttributes can't set ${ignoredAttributes.join(", ")}: groundcover always shows this action's data with source=ci.`);
         }
+        const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
+        if (lockedAttributes.length > 0) {
+            warning(`extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload and gc.instance is the run id.`);
+        }
         const testResultsGlob = getInput("testResultsGlob");
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
         const maxFailureMessageLength = parsePositiveInteger("maxFailureMessageLength", getInput("maxFailureMessageLength"));
@@ -107517,13 +107525,14 @@ async function run() {
             [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
             ...runContextToResource(workflowRun, defaultBranch, attributeNames),
             workload: workloadName,
-            "cicd.pipeline.name": workloadName,
-            // groundcover shows gc.instance as the instance.
-            "gc.instance": String(workflowRun.id),
             "groundcover.github_action.name": "groundcover-github-action",
             "groundcover.github_action.version": version,
             ...(env ? { env } : {}),
             ...extraAttributes,
+            // After extraAttributes, which can't change them.
+            "cicd.pipeline.name": workloadName,
+            // groundcover shows gc.instance as the instance.
+            "gc.instance": String(workflowRun.id),
         };
         const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
         const hasLogs = exportLogs && Object.keys(jobLogs).length > 0;

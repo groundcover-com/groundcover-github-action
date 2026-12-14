@@ -27,6 +27,9 @@ import {
 } from "./github";
 import { version as ACTION_VERSION } from "../package.json";
 
+/** Set from the run and the workload input; extraAttributes can't override them. */
+const RUN_IDENTITY_ATTRIBUTES = ["cicd.pipeline.name", "gc.instance"];
+
 function isOctokitError(err: unknown): err is RequestError {
   return err instanceof RequestError;
 }
@@ -267,6 +270,12 @@ async function run(): Promise<void> {
         `extraAttributes can't set ${ignoredAttributes.join(", ")}: groundcover always shows this action's data with source=ci.`,
       );
     }
+    const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
+    if (lockedAttributes.length > 0) {
+      core.warning(
+        `extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload and gc.instance is the run id.`,
+      );
+    }
     const testResultsGlob = core.getInput("testResultsGlob");
     const testResultsArtifactPrefix = core.getInput("testResultsArtifactPrefix");
     const maxFailureMessageLength = parsePositiveInteger(
@@ -349,13 +358,14 @@ async function run(): Promise<void> {
       [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
       ...runContextToResource(workflowRun, defaultBranch, attributeNames),
       workload: workloadName,
-      "cicd.pipeline.name": workloadName,
-      // groundcover shows gc.instance as the instance.
-      "gc.instance": String(workflowRun.id),
       "groundcover.github_action.name": "groundcover-github-action",
       "groundcover.github_action.version": ACTION_VERSION,
       ...(env ? { env } : {}),
       ...extraAttributes,
+      // After extraAttributes, which can't change them.
+      "cicd.pipeline.name": workloadName,
+      // groundcover shows gc.instance as the instance.
+      "gc.instance": String(workflowRun.id),
     };
     const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
 

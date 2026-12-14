@@ -246,7 +246,7 @@ Use your workspace-specific managed OTLP endpoint rather than a hardcoded shared
 | `maxFailureMessageLength` | No     | `65536`                       | Maximum length, in characters, of a failed test's message on its span and log record. Longer messages are cut at this length. See [Per-test spans](#per-test-spans-from-report-artifacts). |
 | `exportLogs`            | No       | `true`                        | Export GitHub Actions job logs as OpenTelemetry log records correlated with job and step spans. Set to `false` to disable.                                                                                  |
 | `attributeNames`        | No       | `both`                        | `both` sends the canonical names and also keeps the 4.x `github.*` and `test.*` names. `canonical` sends only the canonical names. See [Attribute names](#attribute-names). |
-| `extraAttributes`       | No       |                               | Extra resource attributes as comma-separated `key=value` pairs. Example: `"team=platform,region=us-east-1"`. Prefer using dedicated `env` and `workload` inputs when applicable. Can't set `source`, `source_type`, `gc_source_type` or `telemetry.sdk.name`. |
+| `extraAttributes`       | No       |                               | Extra resource attributes as comma-separated `key=value` pairs. Example: `"team=platform,region=us-east-1"`. Prefer using dedicated `env` and `workload` inputs when applicable. Can't set `source`, `source_type`, `gc_source_type`, `telemetry.sdk.name`, `cicd.pipeline.name` or `gc.instance`. |
 | `groundcoverBaseUrl`    | No       | `https://app.groundcover.com` | Base URL used for the PR comment link to the groundcover Traces page. Use your workspace URL for self-hosted or custom domains.                                                                             |
 | `commentOnPr`           | No       | `true`                        | Upserts a single PR comment with trace details and a Traces link pre-filtered by PR number. Requires `issues: write` permission. Set to `false` to disable.                                                 |
 | `groundcoverDuration`   | No       | `Last 6 hours`                | Duration query parameter used in the PR comment traces link.                                                                                                                                                |
@@ -327,7 +327,7 @@ Span attributes follow the OpenTelemetry [CI/CD](https://opentelemetry.io/docs/s
 - `cicd.level` marks each span: `run`, `queue`, `job`, `step`, `test_report` or `test`.
 - `cicd.conclusion` is its outcome: `success`, `failure`, `timed_out`, `cancelled` or `skipped`. Failed and timed-out spans have status ERROR and `error.type` set to that conclusion; successful spans have status OK. `return_code` repeats the conclusion, so groundcover shows it as the span's status code.
 - `cicd.pipeline.task.name` and `cicd.pipeline.task.run.id` always name the job, also on its steps, test reports, tests and log records. A step names itself with `cicd.pipeline.task.step.name` and `cicd.pipeline.task.step.number`.
-- `host.name`, `host.id` and `host.type` describe the runner the job ran on: its name, its id and its labels (such as `ubuntu-latest` or `self-hosted, linux`). They're on the job and everything under it, so groundcover shows a job's log records with the runner as their host.
+- `host.name`, `host.id` and `host.type` describe the runner the job ran on: its name, its id and its labels (such as `ubuntu-latest` or `self-hosted, linux`). They're on the job and everything under it, so groundcover shows a job's log records with the runner as their host. A job that never got a runner, such as a skipped one, has none.
 - The run's context (repository, workflow, run id and attempt, trigger, head branch and SHA, PR number) is on the resource, so every span inherits it.
 - The run span starts when its attempt started. After "Re-run failed jobs", the jobs carried over from earlier attempts keep their earlier times, so they start before the run span. `cicd.pipeline.run.created_at` is when the run's first attempt was created, so a search for the run's spans can start there. The `queue` span runs from the run's start to the first job that started after it; a run whose jobs all started earlier has no `queue` span.
 
@@ -342,11 +342,11 @@ By default, the action sets:
 - `service.instance.id` (`owner/repo/workflow_id/run_id/run_attempt`)
 - `source=ci`, which can't be overridden. groundcover reads `telemetry.sdk.name`, `gc_source_type` and `source_type` before `source`, so the resource leaves out all three, including the SDK's own `telemetry.sdk.name`. `extraAttributes` that set any of these four are ignored, with a warning.
 - `workload` (from input, defaults to workflow name)
-- `gc.instance` (the run id), which groundcover shows as the instance
+- `gc.instance` (the run id), which groundcover shows as the instance. `extraAttributes` can't change it.
 - `env` (only when input is provided)
 - `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`
 - `vcs.ref.head.name`, `vcs.ref.head.revision`, and `vcs.change.id` (the PR number, on PR and merge-queue runs)
-- `cicd.system.name=github_actions`, `cicd.pipeline.name` (the same value as `workload`), `cicd.pipeline.run.id`, `cicd.pipeline.run.attempt`
+- `cicd.system.name=github_actions`, `cicd.pipeline.name` (the same value as `workload`; `extraAttributes` can't change it), `cicd.pipeline.run.id`, `cicd.pipeline.run.attempt`
 - `cicd.pipeline.run.trigger` (`push`, `pull_request`, `merge_queue`, `schedule`, `manual`, `upstream`, `release` or `other`) and `cicd.pipeline.run.provider_event` (the GitHub event)
 - `cicd.default_branch` and `cicd.pipeline.run.on_default_branch`: whether the run targets the default branch. PR and merge-queue runs target their base branch. Both are left out when the default branch can't be read; `on_default_branch` is also left out on a fork's PR run, which GitHub lists with no PR.
 

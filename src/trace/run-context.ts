@@ -36,15 +36,17 @@ interface TaskJob {
 
 /**
  * `cicd.pipeline.task.*` always means the job, on every span and log record under it. `host.*` is the
- * runner: groundcover shows a log record's `host.name` as its host.
+ * runner: groundcover shows a log record's `host.name` as its host. A job that never got a runner,
+ * like a skipped one, has no host.
  */
 function taskIdentity(job: TaskJob): Attributes {
+  const ranOnRunner = Boolean(job.runner_name || job.runner_id);
   return {
     "cicd.pipeline.task.name": job.name,
     "cicd.pipeline.task.run.id": String(job.id),
     ...(job.runner_name ? { "host.name": job.runner_name } : {}),
     ...(job.runner_id ? { "host.id": String(job.runner_id) } : {}),
-    ...(job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
+    ...(ranOnRunner && job.labels?.length ? { "host.type": job.labels.join(", ") } : {}),
   };
 }
 
