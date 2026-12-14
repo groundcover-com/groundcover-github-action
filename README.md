@@ -72,7 +72,7 @@ Use these rules when generating workflows or modifying this repository:
 - Treat `action.yml` as the canonical input/output contract.
 - Use `apiKey` with your groundcover ingestion key and a workspace-specific `groundcoverEndpoint`.
 - Preserve `traceparent` when linking CI/CD and application traces.
-- Keep `source=github-actions`, configurable `workload`, and optional `env` resource attributes.
+- Keep `source=ci`, configurable `workload`, and optional `env` resource attributes.
 - If you change this repository, run `npm run all` and rebuild `dist/` before committing.
 
 ## Features
@@ -221,7 +221,7 @@ jobs:
     extraAttributes: "team=platform"
 ```
 
-The action always adds `source=github-actions` as a resource attribute.
+The action always adds `source=ci` as a resource attribute.
 
 Use your workspace-specific managed OTLP endpoint rather than a hardcoded shared URL. groundcover documents the endpoint format and OpenTelemetry setup here:
 
@@ -339,7 +339,7 @@ By default, the action sets:
 - `service.name` (workflow name unless overridden via `otelServiceName`)
 - `service.version` (workflow head SHA)
 - `service.instance.id` (`owner/repo/workflow_id/run_id/run_attempt`)
-- `source=github-actions`
+- `source=ci`
 - `workload` (from input, defaults to workflow name)
 - `env` (only when input is provided)
 - `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`

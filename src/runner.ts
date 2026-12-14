@@ -335,7 +335,7 @@ async function run(): Promise<void> {
       ].join("/"),
       [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
       ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-      source: "github-actions",
+      source: "ci",
       workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
       "groundcover.github_action.name": "groundcover-github-action",
       "groundcover.github_action.version": ACTION_VERSION,

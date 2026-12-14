@@ -107258,7 +107258,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.0.3";
+var version = "5.1.0";
 
 function isOctokitError(err) {
     return err instanceof RequestError;
@@ -107492,7 +107492,7 @@ async function run() {
             ].join("/"),
             [ATTR_SERVICE_VERSION]: workflowRun.head_sha,
             ...runContextToResource(workflowRun, defaultBranch, attributeNames),
-            source: "github-actions",
+            source: "ci",
             workload: workload || workflowRun.name || `${workflowRun.workflow_id}`,
             "groundcover.github_action.name": "groundcover-github-action",
             "groundcover.github_action.version": version,

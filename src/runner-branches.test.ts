@@ -181,7 +181,7 @@ describe("run branch coverage", () => {
       "Authorization=Bearer gc-secret",
       expect.objectContaining({
         "github.repository": repository.full_name,
-        source: "github-actions",
+        source: "ci",
       }),
     );
     expect(loggerForceFlush).toHaveBeenCalledTimes(1);
@@ -363,7 +363,7 @@ describe("run branch coverage", () => {
         "service.instance.id": `${repository.full_name}/${workflowRun.workflow_id}/${workflowRun.id}/1`,
         "github.repository": repository.full_name,
         "service.version": "abc",
-        source: "github-actions",
+        source: "ci",
         workload: "22",
         env: "prod",
         "groundcover.github_action.name": "groundcover-github-action",
