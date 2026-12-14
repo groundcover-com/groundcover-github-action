@@ -350,7 +350,7 @@ By default, the action sets:
 
 For groundcover users, `source`, `workload`, and `env` make it easier to filter and group CI/CD traces consistently with the rest of your telemetry.
 
-> **Upgrading from 5.0.x:** since 5.1.0, `source` is `ci` instead of `github-actions`, on traces, spans and logs. Update any dashboards, monitors or saved queries that filter on `source:github-actions` to `source:ci`. To keep sending the old value, set `extraAttributes: "source=github-actions"`, which overrides the default.
+> **Upgrading from 5.0.x:** up to 5.0.x, groundcover showed these traces and logs with `source:opentelemetry`, like any other OpenTelemetry data. Since 5.1.0 they show `source:ci`. Update any dashboards, monitors or saved queries that find CI data by `source:opentelemetry`.
 
 ## Test Results
 
