@@ -72,7 +72,7 @@ function extractParentContext(traceparent: string | undefined): Context {
 }
 
 /**
- * The default resource (SDK language and version, process info) plus ours, without
+ * The default resource (service.name, SDK language and version) plus ours, without
  * telemetry.sdk.name. groundcover takes a span's or log record's source from the first of
  * telemetry.sdk.name, gc_source_type, source_type and source that is set, so the SDK's
  * "opentelemetry" would hide our source attribute.
@@ -247,7 +247,6 @@ class DeterministicIdGenerator implements IdGenerator {
 
 export {
   MAX_QUEUE_SIZE,
-  buildResource,
   stringToRecord,
   createTracerProvider,
   createLoggerProvider,
