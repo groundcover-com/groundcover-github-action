@@ -325,7 +325,7 @@ Span attributes follow the OpenTelemetry [CI/CD](https://opentelemetry.io/docs/s
 ### Attribute names
 
 - `cicd.level` marks each span: `run`, `queue`, `job`, `step`, `test_report` or `test`.
-- `cicd.conclusion` is its outcome: `success`, `failure`, `timed_out`, `cancelled` or `skipped`. Failed and timed-out spans have status ERROR and `error.type` set to that conclusion. `return_code` repeats it, so groundcover shows it as the span's status code.
+- `cicd.conclusion` is its outcome: `success`, `failure`, `timed_out`, `cancelled` or `skipped`. Failed and timed-out spans have status ERROR and `error.type` set to that conclusion; successful spans have status OK. `return_code` repeats the conclusion, so groundcover shows it as the span's status code.
 - `cicd.pipeline.task.name` and `cicd.pipeline.task.run.id` always name the job, also on its steps, test reports, tests and log records. A step names itself with `cicd.pipeline.task.step.name` and `cicd.pipeline.task.step.number`.
 - `host.name`, `host.id` and `host.type` describe the runner the job ran on: its name, its id and its labels (such as `ubuntu-latest` or `self-hosted, linux`). They're on the job and everything under it, so groundcover shows a job's log records with the runner as their host.
 - The run's context (repository, workflow, run id and attempt, trigger, head branch and SHA, PR number) is on the resource, so every span inherits it.

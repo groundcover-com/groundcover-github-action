@@ -67,11 +67,17 @@ function conclusionToAttributes(level: string, conclusion: Conclusion | undefine
   return { "cicd.level": level, "cicd.conclusion": conclusion, return_code: conclusion };
 }
 
-/** The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it. */
-function markError(span: Span, conclusion: Conclusion | undefined, message?: string): void {
+/**
+ * The router narrows failure filters to `status = 'error'`, so every failed or timed-out span must carry it.
+ * A successful span is OK: groundcover reads an Unset span's `return_code` by the protocol its name
+ * suggests, so a passing step named "grpc…" would otherwise show as an error.
+ */
+function markStatus(span: Span, conclusion: Conclusion | undefined, message?: string): void {
   if (isError(conclusion)) {
     span.setStatus({ code: SpanStatusCode.ERROR, ...(message ? { message } : {}) });
     span.setAttribute(ATTR_ERROR_TYPE, conclusion);
+  } else if (conclusion === "success") {
+    span.setStatus({ code: SpanStatusCode.OK });
   }
 }
 
@@ -79,7 +85,7 @@ export {
   finishedJobsConclusion,
   conclusionToAttributes,
   isError,
-  markError,
+  markStatus,
   reportConclusion,
   testConclusion,
   toConclusion,

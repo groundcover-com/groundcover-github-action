@@ -17,7 +17,7 @@ import {
   CICD_PIPELINE_TASK_TYPE_VALUE_TEST,
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_CODE_FILE_PATH, ATTR_CODE_LINE_NUMBER } from "@opentelemetry/semantic-conventions";
-import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
+import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
 import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
 import { traceStep } from "./step";
 import { traceTestReports, type TestReport } from "./test-trace";
@@ -187,7 +187,7 @@ function traceJob(
   };
 
   tracer.startActiveSpan(job.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
-    markError(span, conclusion);
+    markStatus(span, conclusion);
 
     const steps = job.steps ?? [];
     const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];

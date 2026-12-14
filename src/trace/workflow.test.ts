@@ -140,11 +140,11 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes[ATTR_ERROR_TYPE]).toBe("failure");
   });
 
-  it("leaves Unset status for successful workflows", () => {
+  it("sets OK status on successful workflows", () => {
     traceWorkflowRun(makeWorkflowRun({ conclusion: "success" }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
-    expect(rootSpan?.status.code).toBe(SpanStatusCode.UNSET);
+    expect(rootSpan?.status.code).toBe(SpanStatusCode.OK);
   });
 
   it("does not set error.type for successful workflows", () => {
@@ -284,7 +284,6 @@ describe("traceWorkflowRun", () => {
     traceWorkflowRun(workflowRun, [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
-    expect(rootSpan?.attributes["cicd.pipeline.name"]).toBe("CI");
     expect(rootSpan?.attributes["cicd.pipeline.run.id"]).toBe(String(workflowRun.id));
     expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_ACTION_NAME]).toBe(CICD_PIPELINE_ACTION_NAME_VALUE_RUN);
     expect(rootSpan?.attributes[ATTR_CICD_PIPELINE_RUN_URL_FULL]).toBe(

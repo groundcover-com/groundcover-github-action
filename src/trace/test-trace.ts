@@ -1,6 +1,6 @@
 import { type Attributes, context, logs, SeverityNumber, type Span, SpanKind, trace } from "@opentelemetry/api";
 import { summarizeTestCases, type TestCase } from "../test-results";
-import { conclusionToAttributes, markError, reportConclusion, testConclusion } from "./conclusion";
+import { conclusionToAttributes, markStatus, reportConclusion, testConclusion } from "./conclusion";
 import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
 
 interface TestCaseJobContext extends TaskJob {
@@ -67,7 +67,7 @@ function traceTestCase(
     kind: SpanKind.INTERNAL,
   });
 
-  markError(span, conclusion, testCase.message);
+  markStatus(span, conclusion, testCase.message);
   if (conclusion === "failure") {
     emitTestFailureLog(testCase, job, span, startTime, attributeNames);
   }

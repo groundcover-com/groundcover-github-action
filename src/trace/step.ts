@@ -2,7 +2,7 @@ import * as core from "@actions/core";
 import type { components } from "@octokit/openapi-types";
 import { type Attributes, context, logs, SpanKind, trace } from "@opentelemetry/api";
 import { type ParsedLogLine, mergeLogLines } from "./job";
-import { conclusionToAttributes, markError, toConclusion } from "./conclusion";
+import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
 import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
 import {
   ATTR_CICD_PIPELINE_TASK_RUN_RESULT,
@@ -50,7 +50,7 @@ function traceStep(
   };
 
   tracer.startActiveSpan(step.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
-    markError(span, conclusion);
+    markStatus(span, conclusion);
 
     if (logLines && logLines.length > 0) {
       const logger = logs.getLogger("otel-cicd-export-action");

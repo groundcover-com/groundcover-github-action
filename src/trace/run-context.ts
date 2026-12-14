@@ -137,7 +137,6 @@ function runContextToResource(
     "cicd.system.name": "github_actions",
     ...(defaultBranch ? { "cicd.default_branch": defaultBranch } : {}),
     ...(isOnDefaultBranch === undefined ? {} : { "cicd.pipeline.run.on_default_branch": isOnDefaultBranch }),
-    "cicd.pipeline.name": workflowRun.name ?? undefined,
     "cicd.pipeline.run.id": String(workflowRun.id),
     "cicd.pipeline.run.attempt": workflowRun.run_attempt ?? 1,
     "cicd.pipeline.run.trigger": toTrigger(workflowRun.event),

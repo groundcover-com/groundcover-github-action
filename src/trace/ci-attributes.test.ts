@@ -420,6 +420,25 @@ describe("CI attribute names", () => {
       expect(exported.job.attributes["return_code"]).toBe("failure");
     });
 
+    it("marks every successful span OK, so groundcover never reads a passing span's return_code as an error", () => {
+      const step = aStep({ name: `grpc codegen ${unique()}`, conclusion: "success" });
+      const exported = exportRun("canonical", { job: aJobContext({ conclusion: "success", steps: [step] }) });
+
+      const successful = exported.spans.filter((span) => span.attributes["cicd.conclusion"] === "success");
+      expect(successful.map((span) => span.attributes["cicd.level"])).toEqual(
+        expect.arrayContaining(["queue", "job", "step"]),
+      );
+      for (const span of successful) {
+        expect(span.status.code).toBe(SpanStatusCode.OK);
+      }
+    });
+
+    it("leaves cicd.pipeline.name to the resource, where it is the workload", () => {
+      const { run } = exportRun("both", {});
+
+      expect(run.attributes["cicd.pipeline.name"]).toBeUndefined();
+    });
+
     it("records the job's wait for a runner in seconds", () => {
       const createdAt = new Date();
       const waitSeconds = aNumber(600);
@@ -631,7 +650,7 @@ describe("CI attribute names", () => {
     });
 
     it.each([
-      { jobConclusion: "success", expected: "success", result: "success", status: SpanStatusCode.UNSET },
+      { jobConclusion: "success", expected: "success", result: "success", status: SpanStatusCode.OK },
       { jobConclusion: "failure", expected: "failure", result: "failure", status: SpanStatusCode.ERROR },
       { jobConclusion: "timed_out", expected: "timed_out", result: "timeout", status: SpanStatusCode.ERROR },
     ] as const)(
@@ -752,7 +771,6 @@ describe("CI attribute names", () => {
       expect(span.attributes).toMatchObject({
         "vcs.ref.base.name": pr.base.ref,
         "cicd.pipeline.run.actor": run.actor?.login,
-        "cicd.pipeline.name": run.name,
         "cicd.pipeline.run.id": String(run.id),
         "github.workflow": run.name,
         "github.run_id": run.id,
