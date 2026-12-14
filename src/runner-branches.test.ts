@@ -433,7 +433,7 @@ describe("run branch coverage", () => {
     await run();
 
     expect(core.warning).toHaveBeenCalledWith(
-      "extraAttributes can't set cicd.pipeline.name, gc.instance: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.",
+      "extraAttributes can't set cicd.pipeline.name, gc.instance: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository (owner/repo).",
     );
     expect(createTracerProvider).toHaveBeenCalledWith(
       "https://localhost",
@@ -443,7 +443,7 @@ describe("run branch coverage", () => {
     expect(core.setFailed).not.toHaveBeenCalled();
   });
 
-  it("sets the namespace to the repository name, and extraAttributes can't change it", async () => {
+  it("sets the namespace to the repository as owner/repo, and extraAttributes can't change it", async () => {
     core.getInput.mockImplementation((name: string) => {
       if (name === "groundcoverEndpoint") return "https://localhost";
       if (name === "apiKey") return "gc-secret";
@@ -469,12 +469,12 @@ describe("run branch coverage", () => {
     await run();
 
     expect(core.warning).toHaveBeenCalledWith(
-      "extraAttributes can't set service.namespace, k8s.namespace.name: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.",
+      "extraAttributes can't set service.namespace, k8s.namespace.name: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository (owner/repo).",
     );
     expect(createTracerProvider).toHaveBeenCalledWith(
       "https://localhost",
       "Authorization=Bearer gc-secret",
-      expect.objectContaining({ "service.namespace": repository.name, team: "platform" }),
+      expect.objectContaining({ "service.namespace": repository.full_name, team: "platform" }),
     );
     expect(createTracerProvider).not.toHaveBeenCalledWith(
       expect.anything(),

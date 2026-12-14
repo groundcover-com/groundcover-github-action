@@ -107478,7 +107478,7 @@ async function run() {
         }
         const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
         if (lockedAttributes.length > 0) {
-            warning(`extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.`);
+            warning(`extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository (owner/repo).`);
         }
         const testResultsGlob = getInput("testResultsGlob");
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
@@ -107546,7 +107546,7 @@ async function run() {
             // groundcover shows gc.instance as the instance.
             "gc.instance": String(workflowRun.id),
             // groundcover shows service.namespace as the namespace.
-            "service.namespace": workflowRun.repository.name,
+            "service.namespace": workflowRun.repository.full_name,
         };
         const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
         const hasLogs = exportLogs && Object.keys(jobLogs).length > 0;

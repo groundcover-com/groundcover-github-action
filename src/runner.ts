@@ -276,7 +276,7 @@ async function run(): Promise<void> {
     const lockedAttributes = RUN_IDENTITY_ATTRIBUTES.filter((key) => key in extraAttributes);
     if (lockedAttributes.length > 0) {
       core.warning(
-        `extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository name.`,
+        `extraAttributes can't set ${lockedAttributes.join(", ")}: cicd.pipeline.name is the workload, gc.instance is the run id and the namespace is the repository (owner/repo).`,
       );
     }
     const testResultsGlob = core.getInput("testResultsGlob");
@@ -371,7 +371,7 @@ async function run(): Promise<void> {
       // groundcover shows gc.instance as the instance.
       "gc.instance": String(workflowRun.id),
       // groundcover shows service.namespace as the namespace.
-      "service.namespace": workflowRun.repository.name,
+      "service.namespace": workflowRun.repository.full_name,
     };
     const provider = createTracerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes);
 

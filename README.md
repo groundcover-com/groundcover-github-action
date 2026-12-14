@@ -343,7 +343,7 @@ By default, the action sets:
 - `source=ci`, which can't be overridden. groundcover reads `telemetry.sdk.name`, `gc_source_type` and `source_type` before `source`, so the resource leaves out all three, including the SDK's own `telemetry.sdk.name`. `extraAttributes` that set any of these four are ignored, with a warning.
 - `workload` (from input, defaults to workflow name)
 - `gc.instance` (the run id), which groundcover shows as the instance. `extraAttributes` can't change it.
-- `service.namespace` (the repository name, such as `groundcover-github-action`), which groundcover shows as the namespace. `extraAttributes` can't change it, nor set `k8s.namespace.name`, which groundcover would read first.
+- `service.namespace` (the repository as `owner/repo`, such as `groundcover-com/groundcover-github-action`), which groundcover shows as the namespace. `extraAttributes` can't change it, nor set `k8s.namespace.name`, which groundcover would read first.
 - `env` (only when input is provided)
 - `vcs.provider.name=github`, `vcs.owner.name`, `vcs.repository.name`, `vcs.repository.url.full`
 - `vcs.ref.head.name`, `vcs.ref.head.revision`, and `vcs.change.id` (the PR number, on PR and merge-queue runs)
