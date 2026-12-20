@@ -211,7 +211,8 @@ describe("CI attribute names", () => {
     if (!(step && report)) throw new Error("exportRun needs a step and a report");
     const jobLog = input.jobLog ?? [aLogLineDuring(step, "in the step"), aLogLineBefore(step, "before it")].join("\n");
     const pr = run.pull_requests?.[0];
-    traceWorkflowRun(
+    // With no per-job hook it finishes synchronously, so the spans are all ended here.
+    void traceWorkflowRun(
       run,
       [job],
       { [job.id]: input.annotations ?? [anAnnotation()] },

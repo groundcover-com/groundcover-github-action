@@ -177,6 +177,7 @@ describe("run branch coverage", () => {
       },
       {},
       "both",
+      expect.any(Function),
     );
     expect(createLoggerProvider).toHaveBeenCalledWith(
       "https://localhost",
@@ -281,6 +282,7 @@ describe("run branch coverage", () => {
       {},
       {},
       "both",
+      undefined,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1188,6 +1190,7 @@ describe("run with testResultsArtifactPrefix", () => {
       {},
       reports,
       "both",
+      undefined,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1254,6 +1257,7 @@ describe("run with testResultsArtifactPrefix", () => {
       {},
       reports,
       "both",
+      undefined,
     );
   });
 
@@ -1516,7 +1520,7 @@ describe("run context on the resource", () => {
 
     await run();
 
-    expect((traceWorkflowRun.mock.calls[0] as unknown[]).at(-1)).toBe("both");
+    expect((traceWorkflowRun.mock.calls[0] as unknown[])[8]).toBe("both");
   });
 
   it("fails the run on an unknown attributeNames value", async () => {

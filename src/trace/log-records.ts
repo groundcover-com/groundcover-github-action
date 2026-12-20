@@ -1,4 +1,4 @@
-import { type Attributes, context, logs, SeverityNumber } from "@opentelemetry/api";
+import { type Attributes, context, logs, type SeverityNumber } from "@opentelemetry/api";
 
 interface ParsedLogLine {
   timestamp: number;
@@ -24,7 +24,9 @@ const DROPPED_RECORD_BYTES = 128;
 
 const DROPPED_LINES_ATTRIBUTE = "cicd.log.dropped_lines";
 
-type LogPart = { lines: ParsedLogLine[] } | { dropped: number; timestamp: number };
+type LogPart =
+  | { lines: ParsedLogLine[] }
+  | { dropped: number; timestamp: number; severityNumber: SeverityNumber; severityText: string };
 
 function byteLength(text: string): number {
   return Buffer.byteLength(text, "utf8");
@@ -84,8 +86,23 @@ function dropMiddle(lines: ParsedLogLine[], lineOf: number[], allowance: number)
   const first = lineOf[head.length];
   const last = lineOf[lines.length - tail.length - 1];
   if (!firstDropped || first === undefined || last === undefined) return [{ lines }];
-  // A line cut in the middle counts once.
-  return [{ lines: head }, { dropped: last - first + 1, timestamp: firstDropped.timestamp }, { lines: tail }];
+  // Filtering by severity still finds a step whose error lines were dropped.
+  let highest = firstDropped;
+  for (let i = head.length; i < lines.length - tail.length; i++) {
+    const piece = lines[i];
+    if (piece && piece.severityNumber > highest.severityNumber) highest = piece;
+  }
+  return [
+    { lines: head },
+    {
+      // A line cut in the middle counts once.
+      dropped: last - first + 1,
+      timestamp: firstDropped.timestamp,
+      severityNumber: highest.severityNumber,
+      severityText: highest.severityText,
+    },
+    { lines: tail },
+  ];
 }
 
 function linesThatFit(lines: ParsedLogLine[], budget: number): ParsedLogLine[] {
@@ -155,8 +172,8 @@ function emitLog(parts: LogPart[], attributes: Attributes): void {
       logger.emit({
         timestamp: new Date(part.timestamp),
         body: `${part.dropped.toLocaleString("en-US")} ${part.dropped === 1 ? "line" : "lines"} dropped here: the action sends at most ${JOB_LIMIT_BYTES / 1024 / 1024} MiB of a job's log.`,
-        severityNumber: SeverityNumber.INFO,
-        severityText: "INFO",
+        severityNumber: part.severityNumber,
+        severityText: part.severityText,
         context: activeContext,
         attributes: { ...attributes, [DROPPED_LINES_ATTRIBUTE]: part.dropped },
       });

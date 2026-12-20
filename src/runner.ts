@@ -390,7 +390,7 @@ async function run(): Promise<void> {
     const parentContext = extractParentContext(traceparent);
 
     core.info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
-    const traceId = traceWorkflowRun(
+    const traceId = await traceWorkflowRun(
       workflowRun,
       jobs,
       jobAnnotations,
@@ -400,6 +400,8 @@ async function run(): Promise<void> {
       jobLogs,
       testReportsByJobId,
       attributeNames,
+      // The queue holds the records of a few hundred jobs at most, so each job's go out before the next's.
+      loggerProvider ? () => loggerProvider.forceFlush() : undefined,
     );
 
     core.setOutput("traceId", traceId);

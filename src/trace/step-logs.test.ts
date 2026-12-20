@@ -231,6 +231,18 @@ describe("a job's log", () => {
       expect(sentBytes).toBeGreaterThan(JOB_LIMIT * 0.95);
     });
 
+    it("gives the dropped-lines record the highest severity among the lines it stands for", () => {
+      const { step, lines } = aStepThatPrinted(linesIn(3));
+      const middle = Math.floor(lines.length / 2);
+      const failed = lines.map((l, i) => (i === middle ? { ...l, text: `##[error]${l.text}` } : l));
+
+      const records = recordsOf(exportJob(aJobContext({ steps: [step] }), jobLogOf(failed)), step);
+
+      const marker = records.find((r) => r.attributes["cicd.log.dropped_lines"] !== undefined);
+      expect(sentLines(records)).not.toContain(failed[middle]?.text);
+      expect(marker?.severityText).toBe("ERROR");
+    });
+
     it("counts a line cut in the middle as one dropped line", () => {
       const { step, lines } = aStepThatPrinted(1);
       const [only] = lines;

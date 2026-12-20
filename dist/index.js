@@ -57984,8 +57984,24 @@ function dropMiddle(lines, lineOf, allowance) {
     const last = lineOf[lines.length - tail.length - 1];
     if (!firstDropped || first === undefined || last === undefined)
         return [{ lines }];
-    // A line cut in the middle counts once.
-    return [{ lines: head }, { dropped: last - first + 1, timestamp: firstDropped.timestamp }, { lines: tail }];
+    // Filtering by severity still finds a step whose error lines were dropped.
+    let highest = firstDropped;
+    for (let i = head.length; i < lines.length - tail.length; i++) {
+        const piece = lines[i];
+        if (piece && piece.severityNumber > highest.severityNumber)
+            highest = piece;
+    }
+    return [
+        { lines: head },
+        {
+            // A line cut in the middle counts once.
+            dropped: last - first + 1,
+            timestamp: firstDropped.timestamp,
+            severityNumber: highest.severityNumber,
+            severityText: highest.severityText,
+        },
+        { lines: tail },
+    ];
 }
 function linesThatFit(lines, budget) {
     let size = 0;
@@ -58053,8 +58069,8 @@ function emitLog(parts, attributes) {
             logger.emit({
                 timestamp: new Date(part.timestamp),
                 body: `${part.dropped.toLocaleString("en-US")} ${part.dropped === 1 ? "line" : "lines"} dropped here: the action sends at most ${JOB_LIMIT_BYTES / 1024 / 1024} MiB of a job's log.`,
-                severityNumber: distExports$9.SeverityNumber.INFO,
-                severityText: "INFO",
+                severityNumber: part.severityNumber,
+                severityText: part.severityText,
                 context: activeContext,
                 attributes: { ...attributes, [DROPPED_LINES_ATTRIBUTE]: part.dropped },
             });
@@ -58524,7 +58540,7 @@ function annotationsToAttributes(annotations) {
     return attributes;
 }
 
-function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both") {
+function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both", afterEachJob) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
     const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status) ??
@@ -58549,7 +58565,7 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
     const actionName = CICD_PIPELINE_ACTION_NAME_VALUE_RUN;
     const pipelineName = workflowRun.name;
     const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
-    return tracer.startActiveSpan(spanName, spanOptions, activeContext, (rootSpan) => {
+    return tracer.startActiveSpan(spanName, spanOptions, activeContext, async (rootSpan) => {
         markStatus(rootSpan, conclusion);
         if (jobs.length > 0) {
             // "Queued" runs from the run's start to the first job a runner picked up after it. A re-run
@@ -58567,6 +58583,8 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
         }
         for (const job of jobs) {
             traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+            if (afterEachJob)
+                await afterEachJob();
         }
         rootSpan.end(new Date(workflowRun.updated_at));
         return rootSpan.spanContext().traceId;
@@ -107673,7 +107691,9 @@ async function run() {
             : undefined;
         const parentContext = extractParentContext(traceparent);
         info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
-        const traceId = traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames);
+        const traceId = await traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames, 
+        // The queue holds the records of a few hundred jobs at most, so each job's go out before the next's.
+        loggerProvider ? () => loggerProvider.forceFlush() : undefined);
         setOutput("traceId", traceId);
         info(`traceId: ${traceId}`);
         info("Flush and shutdown providers");
