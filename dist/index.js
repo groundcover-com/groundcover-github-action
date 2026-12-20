@@ -57945,13 +57945,13 @@ function sizeOf(lines) {
  * log larger than the share they leave for the rest, all of which get that same share.
  */
 function capJobLogs(logsByKey) {
-    const sizes = [...logsByKey.values()].map(sizeOf);
-    const allowance = shareOfLargest(sizes, JOB_LIMIT_BYTES);
-    const capped = new Map();
-    for (const [key, lines] of logsByKey) {
-        capped.set(key, sizeOf(lines) > allowance ? dropMiddle(lines, allowance) : [{ lines }]);
-    }
-    return capped;
+    // Split first, so no single line outgrows a step's share and empties its head or tail.
+    const logs = [...logsByKey].map(([key, lines]) => {
+        const split = lines.flatMap(splitLongLine);
+        return { key, lines: split, size: sizeOf(split) };
+    });
+    const allowance = shareOfLargest(logs.map((log) => log.size), JOB_LIMIT_BYTES);
+    return new Map(logs.map(({ key, lines, size }) => [key, size > allowance ? dropMiddle(lines, allowance) : [{ lines }]]));
 }
 function shareOfLargest(sizes, budget) {
     const ascending = [...sizes].sort((a, b) => a - b);
@@ -58045,7 +58045,7 @@ function emitLog(parts, attributes) {
         if ("dropped" in part) {
             logger.emit({
                 timestamp: new Date(part.timestamp),
-                body: `${part.dropped.toLocaleString("en-US")} lines dropped here: the action sends at most ${JOB_LIMIT_BYTES / 1024 / 1024} MiB of a job's log.`,
+                body: `${part.dropped.toLocaleString("en-US")} ${part.dropped === 1 ? "line" : "lines"} dropped here: the action sends at most ${JOB_LIMIT_BYTES / 1024 / 1024} MiB of a job's log.`,
                 severityNumber: distExports$9.SeverityNumber.INFO,
                 severityText: "INFO",
                 context: activeContext,

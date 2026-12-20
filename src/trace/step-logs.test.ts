@@ -216,5 +216,17 @@ describe("a job's log", () => {
       const headLength = sentLines(records.slice(0, records.indexOf(marker))).length;
       expect(marker.timestamp.getTime()).toBe(lines[headLength]?.time.getTime());
     });
+
+    it("still sends a step's tail when its last line alone is larger than the step's share", () => {
+      const { step, lines } = aStepThatPrinted(linesIn(1));
+      const last = lines.at(-1);
+      if (!last) throw new Error("the test needs a line");
+      const huge = { ...last, text: `${"y".repeat(3 * 1024 * 1024 + 100)}end` };
+
+      const records = recordsOf(exportJob(aJobContext({ steps: [step] }), jobLogOf(lines.slice(0, -1), [huge])), step);
+
+      expect(records.at(-1)?.body.endsWith(`yend`)).toBe(true);
+      expect(records.reduce((sum, r) => sum + bytes(r.body), 0)).toBeGreaterThan(JOB_LIMIT * 0.95);
+    });
   });
 });
