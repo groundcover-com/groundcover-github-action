@@ -74,7 +74,9 @@ inputs:
   exportLogs:
     description: >
       Download GitHub Actions job logs and export them as OpenTelemetry log records
-      correlated with the matching job and step spans. Set to false to disable.
+      of at most 4 KiB, correlated with the matching job and step spans. Sends at
+      most 2 MiB of each job's log, cutting the middle of its longest steps. Set to
+      false to disable.
     required: false
     default: "true"
   attributeNames:

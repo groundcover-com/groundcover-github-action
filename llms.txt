@@ -33,6 +33,7 @@ This repository contains a GitHub Action that exports GitHub Actions workflow ru
 - Export workflow runs, jobs, and steps as nested spans.
 - Export per-test spans from JUnit XML report artifacts via `testResultsArtifactPrefix`.
 - By default, export GitHub Actions job logs as OpenTelemetry log records correlated with job and step spans (`exportLogs` defaults to `true`). Set `exportLogs: false` to disable.
+- A step's log goes out in records of at most 4 KiB, each at its first line's time and its highest severity, keeping GitHub's `##[error]`/`##[warning]` markers. A job sends at most 2 MiB of log: past that, its largest steps lose their middle, keeping more tail than head, and a record carrying `cicd.log.dropped_lines` marks the cut.
 - Support `traceparent` to link CI/CD traces with application traces.
 - Support same-workflow export and separate `workflow_run` export.
 - For separate workflow trace linking, persist the `traceparent` in the source workflow and pass it into the export workflow.

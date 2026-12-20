@@ -57921,7 +57921,152 @@ function markStatus(span, conclusion, message) {
     }
 }
 
-function traceStep(step, logLines, job, attributeNames = "both") {
+/**
+ * groundcover cuts a log record's body at 15 KiB (`maxLogContentSize`); records well under it also keep
+ * each record's timestamp close to the lines it holds.
+ */
+const RECORD_LIMIT_BYTES = 4 * 1024;
+/** The most of a job's log the action sends; a full CI run's logs are tens of MB. */
+const JOB_LIMIT_BYTES = 2 * 1024 * 1024;
+/** A failure lands at the end of its step, so a cut step keeps more of its tail. */
+const HEAD_SHARE = 0.25;
+/** Room left in a cut step's allowance for the record that says lines were dropped. */
+const DROPPED_RECORD_BYTES = 128;
+const DROPPED_LINES_ATTRIBUTE = "cicd.log.dropped_lines";
+function byteLength(text) {
+    return Buffer.byteLength(text, "utf8");
+}
+/** A log's size once its lines are joined into records, one newline between each. */
+function sizeOf(lines) {
+    return lines.reduce((size, line) => size + byteLength(line.body) + 1, 0);
+}
+/**
+ * Keeps a job's logs within JOB_LIMIT_BYTES: the smaller logs whole, and the head and tail of each
+ * log larger than the share they leave for the rest, all of which get that same share.
+ */
+function capJobLogs(logsByKey) {
+    const sizes = [...logsByKey.values()].map(sizeOf);
+    const allowance = shareOfLargest(sizes, JOB_LIMIT_BYTES);
+    const capped = new Map();
+    for (const [key, lines] of logsByKey) {
+        capped.set(key, sizeOf(lines) > allowance ? dropMiddle(lines, allowance) : [{ lines }]);
+    }
+    return capped;
+}
+function shareOfLargest(sizes, budget) {
+    const ascending = [...sizes].sort((a, b) => a - b);
+    let remaining = budget;
+    for (const [i, size] of ascending.entries()) {
+        const share = remaining / (ascending.length - i);
+        if (size > share)
+            return share;
+        remaining -= size;
+    }
+    return Number.POSITIVE_INFINITY;
+}
+function dropMiddle(lines, allowance) {
+    const budget = allowance - DROPPED_RECORD_BYTES;
+    const head = linesThatFit(lines, budget * HEAD_SHARE);
+    const tail = linesThatFit([...lines].reverse(), budget - sizeOf(head)).reverse();
+    const firstDropped = lines[head.length];
+    if (!firstDropped)
+        return [{ lines }];
+    return [
+        { lines: head },
+        { dropped: lines.length - head.length - tail.length, timestamp: firstDropped.timestamp },
+        { lines: tail },
+    ];
+}
+function linesThatFit(lines, budget) {
+    let size = 0;
+    let count = 0;
+    for (const line of lines) {
+        size += byteLength(line.body) + 1;
+        if (size > budget)
+            break;
+        count += 1;
+    }
+    return lines.slice(0, count);
+}
+/** Lines joined into records of at most RECORD_LIMIT_BYTES, each at its first line's time and its highest severity. */
+function toRecords(lines) {
+    const records = [];
+    let bodies = [];
+    let size = 0;
+    let current;
+    const close = () => {
+        if (current)
+            records.push({ ...current, body: bodies.join("\n") });
+    };
+    for (const line of lines.flatMap(splitLongLine)) {
+        const lineSize = byteLength(line.body);
+        if (current && size + 1 + lineSize <= RECORD_LIMIT_BYTES) {
+            bodies.push(line.body);
+            size += 1 + lineSize;
+            if (line.severityNumber > current.severityNumber) {
+                current = { ...current, severityNumber: line.severityNumber, severityText: line.severityText };
+            }
+        }
+        else {
+            close();
+            current = line;
+            bodies = [line.body];
+            size = lineSize;
+        }
+    }
+    close();
+    return records;
+}
+/** Splits on code points, so no piece ends inside a multi-byte character. */
+function splitLongLine(line) {
+    if (byteLength(line.body) <= RECORD_LIMIT_BYTES)
+        return [line];
+    const pieces = [];
+    let piece = "";
+    let size = 0;
+    for (const char of line.body) {
+        const charSize = byteLength(char);
+        if (size + charSize > RECORD_LIMIT_BYTES) {
+            pieces.push({ ...line, body: piece });
+            piece = "";
+            size = 0;
+        }
+        piece += char;
+        size += charSize;
+    }
+    pieces.push({ ...line, body: piece });
+    return pieces;
+}
+/** Emits a log as records in the active span's context, with a record wherever lines were dropped. */
+function emitLog(parts, attributes) {
+    const logger = distExports$9.logs.getLogger("otel-cicd-export-action");
+    const activeContext = distExports$9.context.active();
+    for (const part of parts) {
+        if ("dropped" in part) {
+            logger.emit({
+                timestamp: new Date(part.timestamp),
+                body: `${part.dropped.toLocaleString("en-US")} lines dropped here: the action sends at most ${JOB_LIMIT_BYTES / 1024 / 1024} MiB of a job's log.`,
+                severityNumber: distExports$9.SeverityNumber.INFO,
+                severityText: "INFO",
+                context: activeContext,
+                attributes: { ...attributes, [DROPPED_LINES_ATTRIBUTE]: part.dropped },
+            });
+            continue;
+        }
+        for (const record of toRecords(part.lines)) {
+            logger.emit({
+                timestamp: new Date(record.timestamp),
+                body: record.body,
+                severityNumber: record.severityNumber,
+                severityText: record.severityText,
+                context: activeContext,
+                attributes,
+            });
+        }
+    }
+}
+
+function traceStep(step, log, job, attributeNames = "both") {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     if (!(step.completed_at && step.started_at)) {
         info(`Step ${step.name} is not completed yet.`);
@@ -57947,26 +58092,16 @@ function traceStep(step, logLines, job, attributeNames = "both") {
     };
     tracer.startActiveSpan(step.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
         markStatus(span, conclusion);
-        if (logLines && logLines.length > 0) {
-            const logger = distExports$9.logs.getLogger("otel-cicd-export-action");
-            const activeContext = distExports$9.context.active();
-            const merged = mergeLogLines(logLines);
-            logger.emit({
-                timestamp: new Date(merged.timestamp),
-                body: merged.body,
-                severityNumber: merged.severityNumber,
-                severityText: merged.severityText,
-                context: activeContext,
-                attributes: {
-                    ...identity,
-                    ...legacy(attributeNames, {
-                        [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
-                        "github.job.id": job?.id,
-                        "github.job.name": job?.name,
-                        "github.job.step.name": step.name,
-                        "github.job.step.number": step.number,
-                    }),
-                },
+        if (log) {
+            emitLog(log, {
+                ...identity,
+                ...legacy(attributeNames, {
+                    [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
+                    "github.job.id": job?.id,
+                    "github.job.name": job?.name,
+                    "github.job.step.name": step.name,
+                    "github.job.step.number": step.number,
+                }),
             });
         }
         // Some skipped and post jobs return completed_at dates that are older than started_at
@@ -58169,18 +58304,17 @@ function parseGitHubLogLines(rawLog) {
             continue;
         const match = GITHUB_LOG_LINE_REGEX.exec(line);
         const timestamp = match?.[1] ? new Date(match[1]).getTime() : Date.now();
-        let body = match?.[2] ?? line;
+        // The markers stay: a record holds many lines, and they show which one set its severity.
+        const body = match?.[2] ?? line;
         let severityNumber = distExports$9.SeverityNumber.INFO;
         let severityText = "INFO";
         if (body.startsWith("##[error]")) {
             severityNumber = distExports$9.SeverityNumber.ERROR;
             severityText = "ERROR";
-            body = body.slice(9);
         }
         else if (body.startsWith("##[warning]")) {
             severityNumber = distExports$9.SeverityNumber.WARN;
             severityText = "WARN";
-            body = body.slice(11);
         }
         result.push({ timestamp, body, severityNumber, severityText });
     }
@@ -58218,40 +58352,12 @@ function correlateLogsByStep(logLines, steps) {
     }
     return { byStep, unmatched };
 }
-function mergeLogLines(logLines) {
-    const first = logLines[0];
-    if (!first) {
-        throw new Error("mergeLogLines requires at least one log line");
-    }
-    const body = logLines.map((l) => l.body).join("\n");
-    const timestamp = first.timestamp;
-    // Use the highest severity found across all lines
-    let severityNumber = distExports$9.SeverityNumber.INFO;
-    let severityText = "INFO";
-    for (const line of logLines) {
-        if (line.severityNumber > severityNumber) {
-            severityNumber = line.severityNumber;
-            severityText = line.severityText;
-        }
-    }
-    return { timestamp, body, severityNumber, severityText };
-}
-function emitJobLogs(logLines, job, conclusion, htmlUrl, attributeNames = "both") {
-    const logger = distExports$9.logs.getLogger("otel-cicd-export-action");
-    const activeContext = distExports$9.context.active();
-    const merged = mergeLogLines(logLines);
-    logger.emit({
-        timestamp: new Date(merged.timestamp),
-        body: merged.body,
-        severityNumber: merged.severityNumber,
-        severityText: merged.severityText,
-        context: activeContext,
-        attributes: {
-            ...taskIdentity(job),
-            [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
-            [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
-            ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
-        },
+function emitJobLogs(log, job, conclusion, htmlUrl, attributeNames = "both") {
+    emitLog(log, {
+        ...taskIdentity(job),
+        [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
+        [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
+        ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
     });
 }
 function traceJob(job, annotations, jobLog, testReports, attributeNames = "both") {
@@ -58273,14 +58379,15 @@ function traceJob(job, annotations, jobLog, testReports, attributeNames = "both"
         markStatus(span, conclusion);
         const steps = job.steps ?? [];
         const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
-        const correlated = logLines.length > 0 ? correlateLogsByStep(logLines, steps) : undefined;
+        const correlated = correlateLogsByStep(logLines, steps);
+        const capped = capJobLogs(new Map([...correlated.byStep, ["job", correlated.unmatched]]));
         for (const step of steps) {
-            const stepLogs = correlated?.byStep.get(step.number);
-            traceStep(step, stepLogs, job, attributeNames);
+            traceStep(step, capped.get(step.number), job, attributeNames);
         }
-        // Emit unmatched log lines at job level as fallback
-        if (correlated && correlated.unmatched.length > 0) {
-            emitJobLogs(correlated.unmatched, job, job.conclusion, job.html_url, attributeNames);
+        // Lines outside every step's time window go on the job.
+        const outsideSteps = capped.get("job");
+        if (correlated.unmatched.length > 0 && outsideSteps) {
+            emitJobLogs(outsideSteps, job, job.conclusion, job.html_url, attributeNames);
         }
         emitAnnotationLogs(annotations ?? [], completedJob, attributeNames);
         if (testReports && testReports.length > 0) {
@@ -107287,7 +107394,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.1.1";
+var version = "5.2.0";
 
 /**
  * Set from the run and the workload input; extraAttributes can't override them. groundcover reads

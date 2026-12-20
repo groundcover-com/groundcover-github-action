@@ -18,6 +18,7 @@ import {
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_CODE_FILE_PATH, ATTR_CODE_LINE_NUMBER } from "@opentelemetry/semantic-conventions";
 import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
+import { capJobLogs, emitLog, type LogPart, type ParsedLogLine } from "./log-records";
 import { type AttributeNames, legacy, ranOnRunner, type TaskJob, taskIdentity } from "./run-context";
 import { traceStep } from "./step";
 import { traceTestReports, type TestReport } from "./test-trace";
@@ -28,13 +29,6 @@ const GITHUB_LOG_LINE_REGEX = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z)\s(.*
 
 /** 1-second buffer to account for API second precision vs sub-second log timestamps */
 const STEP_TIME_BUFFER_MS = 1000;
-
-interface ParsedLogLine {
-  timestamp: number;
-  body: string;
-  severityNumber: SeverityNumber;
-  severityText: string;
-}
 
 function parseGitHubLogLines(rawLog: string): ParsedLogLine[] {
   // GitHub log downloads may start with a UTF-8 BOM that prevents the
@@ -47,18 +41,17 @@ function parseGitHubLogLines(rawLog: string): ParsedLogLine[] {
 
     const match = GITHUB_LOG_LINE_REGEX.exec(line);
     const timestamp = match?.[1] ? new Date(match[1]).getTime() : Date.now();
-    let body = match?.[2] ?? line;
+    // The markers stay: a record holds many lines, and they show which one set its severity.
+    const body = match?.[2] ?? line;
     let severityNumber = SeverityNumber.INFO;
     let severityText = "INFO";
 
     if (body.startsWith("##[error]")) {
       severityNumber = SeverityNumber.ERROR;
       severityText = "ERROR";
-      body = body.slice(9);
     } else if (body.startsWith("##[warning]")) {
       severityNumber = SeverityNumber.WARN;
       severityText = "WARN";
-      body = body.slice(11);
     }
 
     result.push({ timestamp, body, severityNumber, severityText });
@@ -115,50 +108,18 @@ function correlateLogsByStep(logLines: ParsedLogLine[], steps: Step[]): Correlat
   return { byStep, unmatched };
 }
 
-function mergeLogLines(logLines: ParsedLogLine[]): ParsedLogLine {
-  const first = logLines[0];
-  if (!first) {
-    throw new Error("mergeLogLines requires at least one log line");
-  }
-  const body = logLines.map((l) => l.body).join("\n");
-  const timestamp = first.timestamp;
-
-  // Use the highest severity found across all lines
-  let severityNumber = SeverityNumber.INFO;
-  let severityText = "INFO";
-  for (const line of logLines) {
-    if (line.severityNumber > severityNumber) {
-      severityNumber = line.severityNumber;
-      severityText = line.severityText;
-    }
-  }
-
-  return { timestamp, body, severityNumber, severityText };
-}
-
 function emitJobLogs(
-  logLines: ParsedLogLine[],
+  log: LogPart[],
   job: TaskJob,
   conclusion: components["schemas"]["job"]["conclusion"],
   htmlUrl: string | null,
   attributeNames: AttributeNames = "both",
 ): void {
-  const logger = logs.getLogger("otel-cicd-export-action");
-  const activeContext = context.active();
-  const merged = mergeLogLines(logLines);
-
-  logger.emit({
-    timestamp: new Date(merged.timestamp),
-    body: merged.body,
-    severityNumber: merged.severityNumber,
-    severityText: merged.severityText,
-    context: activeContext,
-    attributes: {
-      ...taskIdentity(job),
-      [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
-      [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
-      ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
-    },
+  emitLog(log, {
+    ...taskIdentity(job),
+    [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toTaskResult(conclusion),
+    [ATTR_CICD_PIPELINE_TASK_RUN_URL_FULL]: htmlUrl ?? undefined,
+    ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
   });
 }
 
@@ -191,16 +152,19 @@ function traceJob(
 
     const steps = job.steps ?? [];
     const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
-    const correlated = logLines.length > 0 ? correlateLogsByStep(logLines, steps) : undefined;
+    const correlated = correlateLogsByStep(logLines, steps);
+    const capped = capJobLogs(
+      new Map<number | "job", ParsedLogLine[]>([...correlated.byStep, ["job", correlated.unmatched]]),
+    );
 
     for (const step of steps) {
-      const stepLogs = correlated?.byStep.get(step.number);
-      traceStep(step, stepLogs, job, attributeNames);
+      traceStep(step, capped.get(step.number), job, attributeNames);
     }
 
-    // Emit unmatched log lines at job level as fallback
-    if (correlated && correlated.unmatched.length > 0) {
-      emitJobLogs(correlated.unmatched, job, job.conclusion, job.html_url, attributeNames);
+    // Lines outside every step's time window go on the job.
+    const outsideSteps = capped.get("job");
+    if (correlated.unmatched.length > 0 && outsideSteps) {
+      emitJobLogs(outsideSteps, job, job.conclusion, job.html_url, attributeNames);
     }
 
     emitAnnotationLogs(annotations ?? [], completedJob, attributeNames);
@@ -351,4 +315,4 @@ function annotationsToAttributes(annotations: components["schemas"]["check-annot
   return attributes;
 }
 
-export { traceJob, emitJobLogs, parseGitHubLogLines, correlateLogsByStep, mergeLogLines, type ParsedLogLine };
+export { traceJob, emitJobLogs, parseGitHubLogLines, correlateLogsByStep, type ParsedLogLine };
