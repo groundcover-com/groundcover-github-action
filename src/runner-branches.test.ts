@@ -55,7 +55,7 @@ const createLoggerProvider = jest.fn(() => ({
 }));
 const extractParentContext = jest.fn<() => undefined>(() => undefined);
 const stringToRecord = jest.fn<() => Record<string, string>>(() => ({}));
-const traceWorkflowRun = jest.fn<() => string>(() => "trace-id");
+const traceWorkflowRun = jest.fn<(...args: unknown[]) => Promise<string>>(() => Promise.resolve("trace-id"));
 const findTestResultsSummary = jest.fn<() => Promise<undefined>>().mockResolvedValue(undefined);
 
 jest.unstable_mockModule("@actions/core", () => core);
@@ -139,6 +139,41 @@ describe("run branch coverage", () => {
     delete process.env["GITHUB_TOKEN"];
   });
 
+  it("still outputs the trace id and fails nothing when sending a job's logs fails", async () => {
+    core.getInput.mockImplementation((name: string) => {
+      if (name === "groundcoverEndpoint") return "https://localhost";
+      if (name === "apiKey") return "gc-secret";
+      if (name === "exportLogs") return "true";
+      return "";
+    });
+    getWorkflowRun.mockResolvedValue({
+      id: 1,
+      workflow_id: 2,
+      run_attempt: 1,
+      name: "CI",
+      head_sha: "abc",
+      repository: aRepository(),
+      pull_requests: [],
+      updated_at: "2024-01-01T00:00:00Z",
+    });
+    listJobsForWorkflowRun.mockResolvedValue([{ id: 10 }]);
+    getJobsAnnotations.mockResolvedValue({});
+    getJobsLogs.mockResolvedValue({ 10: "job logs" });
+    getPRsLabels.mockResolvedValue({});
+    const failure = `export failed ${unique()}`;
+    loggerForceFlush.mockRejectedValueOnce(new Error(failure));
+    traceWorkflowRun.mockImplementationOnce(async (...args: unknown[]) => {
+      await (args[9] as () => Promise<void>)();
+      return "trace-id";
+    });
+
+    await run();
+
+    expect(core.setOutput).toHaveBeenCalledWith("traceId", "trace-id");
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining(failure));
+  });
+
   it("exports job logs when exportLogs is enabled", async () => {
     const repository = aRepository();
     core.getInput.mockImplementation((name: string) => {
@@ -177,6 +212,7 @@ describe("run branch coverage", () => {
       },
       {},
       "both",
+      expect.any(Function),
     );
     expect(createLoggerProvider).toHaveBeenCalledWith(
       "https://localhost",
@@ -281,6 +317,7 @@ describe("run branch coverage", () => {
       {},
       {},
       "both",
+      undefined,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1188,6 +1225,7 @@ describe("run with testResultsArtifactPrefix", () => {
       {},
       reports,
       "both",
+      undefined,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1254,6 +1292,7 @@ describe("run with testResultsArtifactPrefix", () => {
       {},
       reports,
       "both",
+      undefined,
     );
   });
 
@@ -1516,7 +1555,7 @@ describe("run context on the resource", () => {
 
     await run();
 
-    expect((traceWorkflowRun.mock.calls[0] as unknown[]).at(-1)).toBe("both");
+    expect(traceWorkflowRun.mock.calls[0]?.[8]).toBe("both");
   });
 
   it("fails the run on an unknown attributeNames value", async () => {

@@ -1,7 +1,7 @@
 import * as core from "@actions/core";
 import type { components } from "@octokit/openapi-types";
-import { type Attributes, context, logs, SpanKind, trace } from "@opentelemetry/api";
-import { type ParsedLogLine, mergeLogLines } from "./job";
+import { type Attributes, SpanKind, trace } from "@opentelemetry/api";
+import { emitLog, type LogPart } from "./log-records";
 import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
 import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
 import {
@@ -16,12 +16,7 @@ import {
 type Step = NonNullable<components["schemas"]["job"]["steps"]>[number];
 type CompletedStep = Step & { started_at: string; completed_at: string };
 
-function traceStep(
-  step: Step,
-  logLines?: ParsedLogLine[],
-  job?: TaskJob,
-  attributeNames: AttributeNames = "both",
-): void {
+function traceStep(step: Step, log?: LogPart[], job?: TaskJob, attributeNames: AttributeNames = "both"): void {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
   if (!(step.completed_at && step.started_at)) {
@@ -52,27 +47,16 @@ function traceStep(
   tracer.startActiveSpan(step.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
     markStatus(span, conclusion);
 
-    if (logLines && logLines.length > 0) {
-      const logger = logs.getLogger("otel-cicd-export-action");
-      const activeContext = context.active();
-      const merged = mergeLogLines(logLines);
-
-      logger.emit({
-        timestamp: new Date(merged.timestamp),
-        body: merged.body,
-        severityNumber: merged.severityNumber,
-        severityText: merged.severityText,
-        context: activeContext,
-        attributes: {
-          ...identity,
-          ...legacy(attributeNames, {
-            [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
-            "github.job.id": job?.id,
-            "github.job.name": job?.name,
-            "github.job.step.name": step.name,
-            "github.job.step.number": step.number,
-          }),
-        },
+    if (log) {
+      emitLog(log, {
+        ...identity,
+        ...legacy(attributeNames, {
+          [ATTR_CICD_PIPELINE_TASK_RUN_RESULT]: toStepResult(step.conclusion),
+          "github.job.id": job?.id,
+          "github.job.name": job?.name,
+          "github.job.step.name": step.name,
+          "github.job.step.number": step.number,
+        }),
       });
     }
 

@@ -39,7 +39,8 @@ function traceWorkflowRun(
   jobLogs?: Record<number, string>,
   testReportsByJobId?: Record<number, TestReport[]>,
   attributeNames: AttributeNames = "both",
-): string {
+  afterEachJob?: () => Promise<void>,
+): Promise<string> {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
   const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
@@ -70,7 +71,7 @@ function traceWorkflowRun(
   const pipelineName = workflowRun.name;
   const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
 
-  return tracer.startActiveSpan(spanName, spanOptions, activeContext, (rootSpan) => {
+  return tracer.startActiveSpan(spanName, spanOptions, activeContext, async (rootSpan) => {
     markStatus(rootSpan, conclusion);
 
     if (jobs.length > 0) {
@@ -92,11 +93,14 @@ function traceWorkflowRun(
       }
     }
 
-    for (const job of jobs) {
-      traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+    try {
+      for (const job of jobs) {
+        traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+        if (afterEachJob) await afterEachJob();
+      }
+    } finally {
+      rootSpan.end(new Date(workflowRun.updated_at));
     }
-
-    rootSpan.end(new Date(workflowRun.updated_at));
     return rootSpan.spanContext().traceId;
   });
 }

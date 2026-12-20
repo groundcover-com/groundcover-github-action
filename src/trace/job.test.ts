@@ -39,7 +39,7 @@ jest.unstable_mockModule("@actions/core", () => ({ info }));
 logs.disable();
 logs.setGlobalLoggerProvider({ getLogger } as unknown as LoggerProvider);
 
-const { traceJob, parseGitHubLogLines, emitJobLogs, correlateLogsByStep, mergeLogLines } = await import("./job.js");
+const { traceJob, parseGitHubLogLines, emitJobLogs, correlateLogsByStep } = await import("./job.js");
 
 function hrTimeToMs(value: [number, number]): number {
   return value[0] * 1000 + value[1] / 1_000_000;
@@ -180,7 +180,7 @@ describe("traceJob", () => {
     ]);
   });
 
-  it("detects error and warning prefixes and strips them from log bodies", () => {
+  it("reads error and warning markers as severities and keeps them in log bodies", () => {
     const parsed = parseGitHubLogLines(
       ["2024-01-01T00:00:00.0000000Z ##[error]Build failed", "2024-01-01T00:00:01.0000000Z ##[warning]Slow test"].join(
         "\n",
@@ -190,13 +190,13 @@ describe("traceJob", () => {
     expect(parsed).toEqual([
       {
         timestamp: new Date("2024-01-01T00:00:00.0000000Z").getTime(),
-        body: "Build failed",
+        body: "##[error]Build failed",
         severityNumber: SeverityNumber.ERROR,
         severityText: "ERROR",
       },
       {
         timestamp: new Date("2024-01-01T00:00:01.0000000Z").getTime(),
-        body: "Slow test",
+        body: "##[warning]Slow test",
         severityNumber: SeverityNumber.WARN,
         severityText: "WARN",
       },
@@ -270,7 +270,7 @@ describe("traceJob", () => {
     ]);
   });
 
-  it("emits a single merged OTEL log record with highest severity and joined body", () => {
+  it("emits a short log as one record at its highest severity, with its lines joined", () => {
     const tracer = trace.getTracer("otel-cicd-export-action");
     let activeSpanContext = context.active();
 
@@ -284,15 +284,20 @@ describe("traceJob", () => {
 
     tracer.startActiveSpan("job-log-test", (span) => {
       activeSpanContext = context.active();
-      emitJobLogs(logLines, { id: 10, name: "Build" }, "success", "https://github.com/org/repo/actions/runs/1/jobs/10");
+      emitJobLogs(
+        [{ lines: logLines }],
+        { id: 10, name: "Build" },
+        "success",
+        "https://github.com/org/repo/actions/runs/1/jobs/10",
+      );
       span.end();
     });
 
     expect(getLogger).toHaveBeenCalledWith("otel-cicd-export-action", undefined, undefined);
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith({
-      timestamp: new Date("2024-01-01T00:00:00.0000000Z"),
-      body: "hello\ncareful\nboom",
+      timestamp: [new Date("2024-01-01T00:00:00.0000000Z").getTime() / 1000, 0],
+      body: "hello\n##[warning]careful\n##[error]boom",
       severityNumber: SeverityNumber.ERROR,
       severityText: "ERROR",
       context: activeSpanContext,
@@ -304,39 +309,6 @@ describe("traceJob", () => {
         "github.job.id": 10,
         "github.job.name": "Build",
       },
-    });
-  });
-
-  describe("mergeLogLines", () => {
-    it("joins bodies with newlines and uses the highest severity", () => {
-      const logLines = parseGitHubLogLines(
-        [
-          "2024-01-01T00:00:00.0000000Z line one",
-          "2024-01-01T00:00:01.0000000Z ##[warning]line two",
-          "2024-01-01T00:00:02.0000000Z ##[error]line three",
-          "2024-01-01T00:00:03.0000000Z line four",
-        ].join("\n"),
-      );
-
-      const merged = mergeLogLines(logLines);
-
-      expect(merged.body).toBe("line one\nline two\nline three\nline four");
-      expect(merged.timestamp).toBe(new Date("2024-01-01T00:00:00.0000000Z").getTime());
-      expect(merged.severityNumber).toBe(SeverityNumber.ERROR);
-      expect(merged.severityText).toBe("ERROR");
-    });
-
-    it("uses INFO when all lines are INFO", () => {
-      const logLines = parseGitHubLogLines("2024-01-01T00:00:00.0000000Z a\n2024-01-01T00:00:01.0000000Z b");
-
-      const merged = mergeLogLines(logLines);
-
-      expect(merged.severityNumber).toBe(SeverityNumber.INFO);
-      expect(merged.severityText).toBe("INFO");
-    });
-
-    it("throws on empty input", () => {
-      expect(() => mergeLogLines([])).toThrow("mergeLogLines requires at least one log line");
     });
   });
 
@@ -578,7 +550,7 @@ describe("traceJob", () => {
     });
   });
 
-  it("emits one merged log per step and one for unmatched lines", () => {
+  it("emits a short step log as one record per step, and one for lines outside every step", () => {
     const steps = [
       {
         name: "Set up job",

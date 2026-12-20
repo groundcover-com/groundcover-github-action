@@ -116,23 +116,23 @@ describe("traceWorkflowRun", () => {
     trace.disable();
   });
 
-  it("creates root span with semconv span name format", () => {
-    traceWorkflowRun(makeWorkflowRun({ name: "My CI" }), [makeJob()], {}, {});
+  it("creates root span with semconv span name format", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ name: "My CI" }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN My CI");
     expect(rootSpan).toBeDefined();
     expect(rootSpan?.kind).toBe(SpanKind.SERVER);
   });
 
-  it("falls back to action name only when pipeline name is null", () => {
-    traceWorkflowRun(makeWorkflowRun({ name: null, display_title: "Fallback Title" }), [makeJob()], {}, {});
+  it("falls back to action name only when pipeline name is null", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ name: null, display_title: "Fallback Title" }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN");
     expect(rootSpan).toBeDefined();
   });
 
-  it("sets ERROR status for failed workflows", () => {
-    traceWorkflowRun(makeWorkflowRun({ conclusion: "failure" }), [makeJob()], {}, {});
+  it("sets ERROR status for failed workflows", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ conclusion: "failure" }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.status.code).toBe(SpanStatusCode.ERROR);
@@ -140,44 +140,44 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes[ATTR_ERROR_TYPE]).toBe("failure");
   });
 
-  it("sets OK status on successful workflows", () => {
-    traceWorkflowRun(makeWorkflowRun({ conclusion: "success" }), [makeJob()], {}, {});
+  it("sets OK status on successful workflows", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ conclusion: "success" }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.status.code).toBe(SpanStatusCode.OK);
   });
 
-  it("does not set error.type for successful workflows", () => {
-    traceWorkflowRun(makeWorkflowRun({ conclusion: "success" }), [makeJob()], {}, {});
+  it("does not set error.type for successful workflows", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ conclusion: "success" }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.attributes[ATTR_ERROR_TYPE]).toBeUndefined();
   });
 
-  it("sets error.type for error pipeline result (status failure)", () => {
-    traceWorkflowRun(makeWorkflowRun({ status: "failure", conclusion: null }), [makeJob()], {}, {});
+  it("sets error.type for error pipeline result (status failure)", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ status: "failure", conclusion: null }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.status.code).toBe(SpanStatusCode.ERROR);
     expect(rootSpan?.attributes[ATTR_ERROR_TYPE]).toBe("failure");
   });
 
-  it("creates a Queued span before the first job", () => {
+  it("creates a Queued span before the first job", async () => {
     const job = makeJob({ started_at: "2024-01-01T00:00:30Z" });
 
-    traceWorkflowRun(makeWorkflowRun({ run_started_at: "2024-01-01T00:00:00Z" }), [job], {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ run_started_at: "2024-01-01T00:00:00Z" }), [job], {}, {});
 
     const queuedSpan = exporter.getFinishedSpans().find((s) => s.name === "Queued");
     expect(queuedSpan).toBeDefined();
   });
 
-  it("uses earliest job started_at for Queued span end time when jobs are out of order", () => {
+  it("uses earliest job started_at for Queued span end time when jobs are out of order", async () => {
     const jobs = [
       makeJob({ id: 1, name: "late", started_at: "2024-01-01T00:01:00Z" }),
       makeJob({ id: 2, name: "early", started_at: "2024-01-01T00:00:10Z" }),
     ];
 
-    traceWorkflowRun(makeWorkflowRun({ run_started_at: "2024-01-01T00:00:00Z" }), jobs, {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ run_started_at: "2024-01-01T00:00:00Z" }), jobs, {}, {});
 
     const queuedSpan = exporter.getFinishedSpans().find((s) => s.name === "Queued");
     expect(queuedSpan).toBeDefined();
@@ -202,10 +202,10 @@ describe("traceWorkflowRun", () => {
       return span && [span.startTime, span.endTime].map(([s, ns]) => s * 1000 + ns / 1_000_000);
     };
 
-    it("queues from the re-run to the first job it ran, not to a job carried over", () => {
+    it("queues from the re-run to the first job it ran, not to a job carried over", async () => {
       const rerunJob = makeJob({ id: 2, name: "failed", started_at: "2024-01-03T00:00:30Z" });
 
-      traceWorkflowRun(rerun, [carriedOver, rerunJob], {}, {});
+      await traceWorkflowRun(rerun, [carriedOver, rerunJob], {}, {});
 
       expect(queuedFor(exporter.getFinishedSpans())).toEqual([
         new Date("2024-01-03T00:00:00Z").getTime(),
@@ -213,24 +213,24 @@ describe("traceWorkflowRun", () => {
       ]);
     });
 
-    it("exports a carried-over job with its own times from the earlier attempt", () => {
-      traceWorkflowRun(rerun, [carriedOver], {}, {});
+    it("exports a carried-over job with its own times from the earlier attempt", async () => {
+      await traceWorkflowRun(rerun, [carriedOver], {}, {});
 
       const span = exporter.getFinishedSpans().find((s) => s.name === "passed");
       expect(span && span.startTime[0] * 1000).toBe(new Date("2024-01-01T00:00:20Z").getTime());
     });
 
-    it("exports no Queued span, rather than one that ends before it starts, when every job started earlier", () => {
-      traceWorkflowRun(rerun, [carriedOver], {}, {});
+    it("exports no Queued span, rather than one that ends before it starts, when every job started earlier", async () => {
+      await traceWorkflowRun(rerun, [carriedOver], {}, {});
 
       expect(queuedFor(exporter.getFinishedSpans())).toBeUndefined();
     });
   });
 
-  it("processes all jobs as child spans", () => {
+  it("processes all jobs as child spans", async () => {
     const jobs = [makeJob({ id: 1, name: "build" }), makeJob({ id: 2, name: "test" })];
 
-    traceWorkflowRun(makeWorkflowRun(), jobs, {}, {});
+    await traceWorkflowRun(makeWorkflowRun(), jobs, {}, {});
 
     const spans = exporter.getFinishedSpans();
     const spanNames = spans.map((s) => s.name);
@@ -238,8 +238,8 @@ describe("traceWorkflowRun", () => {
     expect(spanNames).toContain("test");
   });
 
-  it("creates child job spans when job logs are provided", () => {
-    traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, undefined, undefined, { 1: "job logs" });
+  it("creates child job spans when job logs are provided", async () => {
+    await traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, undefined, undefined, { 1: "job logs" });
 
     const jobSpan = exporter.getFinishedSpans().find((s) => s.name === "build");
     expect(jobSpan).toBeDefined();
@@ -247,41 +247,41 @@ describe("traceWorkflowRun", () => {
     expect(jobSpan?.attributes["github.job.logs"]).toBeUndefined();
   });
 
-  it("returns a 32-char hex trace ID", () => {
-    const traceId = traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {});
+  it("returns a 32-char hex trace ID", async () => {
+    const traceId = await traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {});
 
     expect(traceId).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it("creates root span with no parent when no parentContext", () => {
-    traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {});
+  it("creates root span with no parent when no parentContext", async () => {
+    await traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan).toBeDefined();
     expect(rootSpan?.parentSpanContext?.spanId).toBeFalsy();
   });
 
-  it("uses trace ID from traceparent when parentContext is provided", () => {
+  it("uses trace ID from traceparent when parentContext is provided", async () => {
     const parentCtx = extractParentContext("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
 
-    const traceId = traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, parentCtx);
+    const traceId = await traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, parentCtx);
 
     expect(traceId).toBe("0af7651916cd43dd8448eb211c80319c");
   });
 
-  it("sets parent span ID from traceparent when parentContext is provided", () => {
+  it("sets parent span ID from traceparent when parentContext is provided", async () => {
     const parentCtx = extractParentContext("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
 
-    traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, parentCtx);
+    await traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, parentCtx);
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan).toBeDefined();
     expect(rootSpan?.parentSpanContext?.spanId).toBe("b7ad6b7169203331");
   });
 
-  it("sets workflow attributes correctly", () => {
+  it("sets workflow attributes correctly", async () => {
     const workflowRun = makeWorkflowRun();
-    traceWorkflowRun(workflowRun, [makeJob()], {}, {});
+    await traceWorkflowRun(workflowRun, [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.attributes["cicd.pipeline.run.id"]).toBe(String(workflowRun.id));
@@ -295,27 +295,67 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["github.head_branch"]).toBe("main");
   });
 
-  it("maps pipeline results and states", () => {
-    traceWorkflowRun(makeWorkflowRun({ id: 2000, status: "completed", conclusion: "success" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2001, status: "completed", conclusion: "failure" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2002, status: "completed", conclusion: "cancelled" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2003, status: "completed", conclusion: "skipped" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2004, status: "completed", conclusion: "timed_out" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2005, status: "failure", conclusion: null }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2006, status: "queued", conclusion: null }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2007, status: "in_progress", conclusion: null }), [makeJob()], {}, {});
-    traceWorkflowRun(
+  it("maps pipeline results and states", async () => {
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2000, status: "completed", conclusion: "success" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2001, status: "completed", conclusion: "failure" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2002, status: "completed", conclusion: "cancelled" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2003, status: "completed", conclusion: "skipped" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2004, status: "completed", conclusion: "timed_out" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(makeWorkflowRun({ id: 2005, status: "failure", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ id: 2006, status: "queued", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ id: 2007, status: "in_progress", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(
       makeWorkflowRun({ id: 2008, status: "completed", conclusion: "action_required" }),
       [makeJob()],
       {},
       {},
     );
-    traceWorkflowRun(makeWorkflowRun({ id: 2009, status: "completed", conclusion: "neutral" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2010, status: "completed", conclusion: "stale" }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2011, status: "requested", conclusion: null }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2012, status: "waiting", conclusion: null }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2013, status: "expected", conclusion: null }), [makeJob()], {}, {});
-    traceWorkflowRun(makeWorkflowRun({ id: 2014, status: "startup_failure", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2009, status: "completed", conclusion: "neutral" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2010, status: "completed", conclusion: "stale" }),
+      [makeJob()],
+      {},
+      {},
+    );
+    await traceWorkflowRun(makeWorkflowRun({ id: 2011, status: "requested", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ id: 2012, status: "waiting", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ id: 2013, status: "expected", conclusion: null }), [makeJob()], {}, {});
+    await traceWorkflowRun(
+      makeWorkflowRun({ id: 2014, status: "startup_failure", conclusion: null }),
+      [makeJob()],
+      {},
+      {},
+    );
 
     const spans = exporter.getFinishedSpans().filter((span) => span.name === "RUN CI");
     expect(spans[0]?.attributes[ATTR_CICD_PIPELINE_RESULT]).toBe(CICD_PIPELINE_RESULT_VALUE_SUCCESS);
@@ -336,8 +376,8 @@ describe("traceWorkflowRun", () => {
     expect(spans[14]?.attributes[ATTR_CICD_PIPELINE_RUN_STATE]).toBe(CICD_PIPELINE_RUN_STATE_VALUE_FINALIZING);
   });
 
-  it("maps extra workflow metadata from GitHub", () => {
-    traceWorkflowRun(
+  it("maps extra workflow metadata from GitHub", async () => {
+    await traceWorkflowRun(
       makeWorkflowRun({
         workflow_url: "https://api.github.com/repos/o/r/actions/workflows/ci.yml",
         node_id: "WFR_123",
@@ -377,13 +417,13 @@ describe("traceWorkflowRun", () => {
     );
   });
 
-  it("includes referenced workflow attributes", () => {
+  it("includes referenced workflow attributes", async () => {
     const referencedWorkflows = [
       { path: ".github/workflows/reusable.yml", sha: "abc123", ref: "refs/heads/main" },
       { path: ".github/workflows/other.yml", sha: "def456", ref: "refs/tags/v1" },
     ];
 
-    traceWorkflowRun(makeWorkflowRun({ referenced_workflows: referencedWorkflows }), [makeJob()], {}, {});
+    await traceWorkflowRun(makeWorkflowRun({ referenced_workflows: referencedWorkflows }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.attributes["github.referenced_workflows.0.path"]).toBe(".github/workflows/reusable.yml");
@@ -392,23 +432,23 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["github.referenced_workflows.1.path"]).toBe(".github/workflows/other.yml");
   });
 
-  it("handles null and empty referenced workflows", () => {
-    traceWorkflowRun(makeWorkflowRun({ referenced_workflows: null }), [makeJob()], {}, {});
+  it("handles null and empty referenced workflows", async () => {
+    await traceWorkflowRun(makeWorkflowRun({ referenced_workflows: null }), [makeJob()], {}, {});
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan).toBeDefined();
   });
 
-  it("handles workflow with no jobs (empty Queued span)", () => {
-    traceWorkflowRun(makeWorkflowRun(), [], {}, {});
+  it("handles workflow with no jobs (empty Queued span)", async () => {
+    await traceWorkflowRun(makeWorkflowRun(), [], {}, {});
 
     const spans = exporter.getFinishedSpans();
     const queuedSpan = spans.find((s) => s.name === "Queued");
     expect(queuedSpan).toBeUndefined();
   });
 
-  it("handles null optional workflow fields", () => {
-    traceWorkflowRun(
+  it("handles null optional workflow fields", async () => {
+    await traceWorkflowRun(
       makeWorkflowRun({
         name: null,
         status: null,
@@ -430,8 +470,8 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["github.conclusion"]).toBeUndefined();
   });
 
-  it("defaults github.run_attempt to 1 when absent", () => {
-    traceWorkflowRun(
+  it("defaults github.run_attempt to 1 when absent", async () => {
+    await traceWorkflowRun(
       makeWorkflowRun({ run_attempt: undefined } as unknown as Partial<WorkflowRun>),
       [makeJob()],
       {},
@@ -442,7 +482,7 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["github.run_attempt"]).toBe(1);
   });
 
-  it("includes PR attributes and labels when pull requests are present", () => {
+  it("includes PR attributes and labels when pull requests are present", async () => {
     const pullRequests = [
       {
         id: 42,
@@ -455,7 +495,7 @@ describe("traceWorkflowRun", () => {
 
     const prLabels: Record<number, string[]> = { 7: ["bug", "priority"] };
 
-    traceWorkflowRun(makeWorkflowRun({ pull_requests: pullRequests }), [makeJob()], {}, prLabels);
+    await traceWorkflowRun(makeWorkflowRun({ pull_requests: pullRequests }), [makeJob()], {}, prLabels);
 
     const rootSpan = exporter.getFinishedSpans().find((s) => s.name === "RUN CI");
     expect(rootSpan?.attributes["github.head_ref"]).toBe("feature");
@@ -465,8 +505,8 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["github.pull_requests.0.labels"]).toEqual(["bug", "priority"]);
   });
 
-  it("includes actor and repository attributes", () => {
-    traceWorkflowRun(
+  it("includes actor and repository attributes", async () => {
+    await traceWorkflowRun(
       makeWorkflowRun({
         actor: { login: "alice", id: 42 },
         triggering_actor: { login: "bob", id: 43 },
@@ -482,8 +522,8 @@ describe("traceWorkflowRun", () => {
     expect(rootSpan?.attributes["github.repository"]).toBe("o/r");
   });
 
-  it("includes parsed test result summary attributes", () => {
-    traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, undefined, {
+  it("includes parsed test result summary attributes", async () => {
+    await traceWorkflowRun(makeWorkflowRun(), [makeJob()], {}, {}, undefined, {
       suites: 2,
       total: 10,
       passed: 8,
