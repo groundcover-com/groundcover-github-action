@@ -57947,11 +57947,21 @@ function sizeOf(lines) {
 function capJobLogs(logsByKey) {
     // Split first, so no single line outgrows a step's share and empties its head or tail.
     const logs = [...logsByKey].map(([key, lines]) => {
-        const split = lines.flatMap(splitLongLine);
-        return { key, lines: split, size: sizeOf(split) };
+        const split = [];
+        const lineOf = [];
+        for (const [index, line] of lines.entries()) {
+            for (const piece of splitLongLine(line)) {
+                split.push(piece);
+                lineOf.push(index);
+            }
+        }
+        return { key, lines: split, lineOf, size: sizeOf(split) };
     });
     const allowance = shareOfLargest(logs.map((log) => log.size), JOB_LIMIT_BYTES);
-    return new Map(logs.map(({ key, lines, size }) => [key, size > allowance ? dropMiddle(lines, allowance) : [{ lines }]]));
+    return new Map(logs.map(({ key, lines, lineOf, size }) => [
+        key,
+        size > allowance ? dropMiddle(lines, lineOf, allowance) : [{ lines }],
+    ]));
 }
 function shareOfLargest(sizes, budget) {
     const ascending = [...sizes].sort((a, b) => a - b);
@@ -57964,18 +57974,18 @@ function shareOfLargest(sizes, budget) {
     }
     return Number.POSITIVE_INFINITY;
 }
-function dropMiddle(lines, allowance) {
+/** `lineOf[i]` is the index of the log line piece `i` was cut from. */
+function dropMiddle(lines, lineOf, allowance) {
     const budget = allowance - DROPPED_RECORD_BYTES;
     const head = linesThatFit(lines, budget * HEAD_SHARE);
     const tail = linesThatFit([...lines].reverse(), budget - sizeOf(head)).reverse();
     const firstDropped = lines[head.length];
-    if (!firstDropped)
+    const first = lineOf[head.length];
+    const last = lineOf[lines.length - tail.length - 1];
+    if (!firstDropped || first === undefined || last === undefined)
         return [{ lines }];
-    return [
-        { lines: head },
-        { dropped: lines.length - head.length - tail.length, timestamp: firstDropped.timestamp },
-        { lines: tail },
-    ];
+    // A line cut in the middle counts once.
+    return [{ lines: head }, { dropped: last - first + 1, timestamp: firstDropped.timestamp }, { lines: tail }];
 }
 function linesThatFit(lines, budget) {
     let size = 0;
@@ -58017,24 +58027,21 @@ function toRecords(lines) {
     close();
     return records;
 }
-/** Splits on code points, so no piece ends inside a multi-byte character. */
+/** Cuts on UTF-8 character boundaries, so no piece ends inside a multi-byte character. */
 function splitLongLine(line) {
     if (byteLength(line.body) <= RECORD_LIMIT_BYTES)
         return [line];
+    const utf8 = Buffer.from(line.body, "utf8");
     const pieces = [];
-    let piece = "";
-    let size = 0;
-    for (const char of line.body) {
-        const charSize = byteLength(char);
-        if (size + charSize > RECORD_LIMIT_BYTES) {
-            pieces.push({ ...line, body: piece });
-            piece = "";
-            size = 0;
-        }
-        piece += char;
-        size += charSize;
+    let start = 0;
+    while (start < utf8.length) {
+        let end = Math.min(start + RECORD_LIMIT_BYTES, utf8.length);
+        // A continuation byte (10xxxxxx) can't start a character; back off to one that can.
+        while (end < utf8.length && ((utf8[end] ?? 0) & 0xc0) === 0x80)
+            end -= 1;
+        pieces.push({ ...line, body: utf8.toString("utf8", start, end) });
+        start = end;
     }
-    pieces.push({ ...line, body: piece });
     return pieces;
 }
 /** Emits a log as records in the active span's context, with a record wherever lines were dropped. */

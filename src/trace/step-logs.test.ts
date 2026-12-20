@@ -226,7 +226,24 @@ describe("a job's log", () => {
       const records = recordsOf(exportJob(aJobContext({ steps: [step] }), jobLogOf(lines.slice(0, -1), [huge])), step);
 
       expect(records.at(-1)?.body.endsWith(`yend`)).toBe(true);
-      expect(records.reduce((sum, r) => sum + bytes(r.body), 0)).toBeGreaterThan(JOB_LIMIT * 0.95);
+      const sentBytes = records.reduce((sum, r) => sum + bytes(r.body), 0);
+      expect(sentBytes).toBeLessThanOrEqual(JOB_LIMIT);
+      expect(sentBytes).toBeGreaterThan(JOB_LIMIT * 0.95);
+    });
+
+    it("counts a line cut in the middle as one dropped line", () => {
+      const { step, lines } = aStepThatPrinted(1);
+      const [only] = lines;
+      if (!only) throw new Error("the test needs a line");
+
+      const records = recordsOf(
+        exportJob(aJobContext({ steps: [step] }), jobLogOf([{ ...only, text: "y".repeat(3 * 1024 * 1024) }])),
+        step,
+      );
+
+      const marker = records.find((r) => r.attributes["cicd.log.dropped_lines"] !== undefined);
+      expect(marker?.attributes["cicd.log.dropped_lines"]).toBe(1);
+      expect(marker?.body).toMatch(/^1 line dropped/);
     });
   });
 });
