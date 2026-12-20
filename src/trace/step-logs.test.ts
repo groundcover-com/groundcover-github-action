@@ -143,7 +143,7 @@ describe("a job's log", () => {
     const { step, lines } = aStepThatPrinted(1);
     const [only] = lines;
     if (!only) throw new Error("the test needs a line");
-    const longLine = { ...only, text: "é".repeat(5_000) };
+    const longLine = { ...only, text: "€".repeat(5_000) };
 
     const records = recordsOf(exportJob(aJobContext({ steps: [step] }), jobLogOf([longLine])), step);
 
