@@ -93,12 +93,14 @@ function traceWorkflowRun(
       }
     }
 
-    for (const job of jobs) {
-      traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
-      if (afterEachJob) await afterEachJob();
+    try {
+      for (const job of jobs) {
+        traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+        if (afterEachJob) await afterEachJob();
+      }
+    } finally {
+      rootSpan.end(new Date(workflowRun.updated_at));
     }
-
-    rootSpan.end(new Date(workflowRun.updated_at));
     return rootSpan.spanContext().traceId;
   });
 }

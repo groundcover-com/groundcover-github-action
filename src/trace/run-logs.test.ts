@@ -15,6 +15,7 @@ const QUEUE_SIZE = 10;
 const RECORDS_PER_JOB = 6;
 const JOBS = 5;
 
+const spans = new InMemorySpanExporter();
 const exporter = new InMemoryLogRecordExporter();
 const loggerProvider = new LoggerProvider({
   processors: [new BatchLogRecordProcessor({ exporter, maxQueueSize: QUEUE_SIZE, maxExportBatchSize: QUEUE_SIZE })],
@@ -24,9 +25,7 @@ beforeAll(() => {
   const contextManager = new AsyncLocalStorageContextManager();
   contextManager.enable();
   context.setGlobalContextManager(contextManager);
-  trace.setGlobalTracerProvider(
-    new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: new InMemorySpanExporter() })] }),
-  );
+  trace.setGlobalTracerProvider(new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: spans })] }));
   logs.setGlobalLoggerProvider(loggerProvider);
 });
 
@@ -65,4 +64,17 @@ it("sends every job's log, even when the run's logs together overflow the log qu
 
   const sent = exporter.getFinishedLogRecords().map((r) => r.body);
   expect(sent).toEqual(expect.arrayContaining(printed.flatMap((p) => p.lines)));
+});
+
+it("ends the run's span even when a job's hook fails", async () => {
+  const run = aWorkflowRun();
+  const { job, log } = aJobThatPrinted();
+
+  await expect(
+    traceWorkflowRun(run, [job], {}, {}, undefined, undefined, { [job.id]: log }, undefined, "both", () =>
+      Promise.reject(new Error("flush failed")),
+    ),
+  ).rejects.toThrow("flush failed");
+
+  expect(spans.getFinishedSpans().map((s) => s.name)).toContain(`RUN ${run.name ?? ""}`);
 });

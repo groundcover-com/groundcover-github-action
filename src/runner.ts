@@ -401,7 +401,15 @@ async function run(): Promise<void> {
       testReportsByJobId,
       attributeNames,
       // The queue holds the records of a few hundred jobs at most, so each job's go out before the next's.
-      loggerProvider ? () => loggerProvider.forceFlush() : undefined,
+      // A failed send loses that job's logs, not the rest of the run's trace.
+      loggerProvider
+        ? () =>
+            loggerProvider.forceFlush().catch((error: unknown) => {
+              core.warning(
+                `Failed to send a job's log records: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            })
+        : undefined,
     );
 
     core.setOutput("traceId", traceId);

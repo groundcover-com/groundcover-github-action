@@ -58581,12 +58581,16 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
                 queuedSpan.end(new Date(earliestStart));
             }
         }
-        for (const job of jobs) {
-            traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
-            if (afterEachJob)
-                await afterEachJob();
+        try {
+            for (const job of jobs) {
+                traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+                if (afterEachJob)
+                    await afterEachJob();
+            }
         }
-        rootSpan.end(new Date(workflowRun.updated_at));
+        finally {
+            rootSpan.end(new Date(workflowRun.updated_at));
+        }
         return rootSpan.spanContext().traceId;
     });
 }
@@ -107693,7 +107697,12 @@ async function run() {
         info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
         const traceId = await traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames, 
         // The queue holds the records of a few hundred jobs at most, so each job's go out before the next's.
-        loggerProvider ? () => loggerProvider.forceFlush() : undefined);
+        // A failed send loses that job's logs, not the rest of the run's trace.
+        loggerProvider
+            ? () => loggerProvider.forceFlush().catch((error) => {
+                warning(`Failed to send a job's log records: ${error instanceof Error ? error.message : String(error)}`);
+            })
+            : undefined);
         setOutput("traceId", traceId);
         info(`traceId: ${traceId}`);
         info("Flush and shutdown providers");
