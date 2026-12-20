@@ -1,4 +1,4 @@
-import { type Attributes, context, logs, type SeverityNumber } from "@opentelemetry/api";
+import { type Attributes, context, type HrTime, logs, type SeverityNumber } from "@opentelemetry/api";
 
 interface ParsedLogLine {
   timestamp: number;
@@ -32,11 +32,6 @@ function byteLength(text: string): number {
   return Buffer.byteLength(text, "utf8");
 }
 
-/** A log's size once its lines are joined into records, one newline between each. */
-function sizeOf(lines: ParsedLogLine[]): number {
-  return lines.reduce((size, line) => size + byteLength(line.body) + 1, 0);
-}
-
 /**
  * Keeps a job's logs within JOB_LIMIT_BYTES: the smaller logs whole, and the head and tail of each
  * log larger than the share they leave for the rest, all of which get that same share.
@@ -46,22 +41,25 @@ function capJobLogs<K>(logsByKey: Map<K, ParsedLogLine[]>): Map<K, LogPart[]> {
   const logs = [...logsByKey].map(([key, lines]) => {
     const split: ParsedLogLine[] = [];
     const lineOf: number[] = [];
+    // A piece's bytes, plus the newline before its line: pieces of one line go in separate records.
+    const costs: number[] = [];
     for (const [index, line] of lines.entries()) {
-      for (const piece of splitLongLine(line)) {
+      for (const [i, piece] of splitLongLine(line).entries()) {
         split.push(piece);
         lineOf.push(index);
+        costs.push(byteLength(piece.body) + (i === 0 ? 1 : 0));
       }
     }
-    return { key, lines: split, lineOf, size: sizeOf(split) };
+    return { key, lines: split, lineOf, costs, size: costs.reduce((a, b) => a + b, 0) };
   });
   const allowance = shareOfLargest(
     logs.map((log) => log.size),
     JOB_LIMIT_BYTES,
   );
   return new Map(
-    logs.map(({ key, lines, lineOf, size }) => [
+    logs.map(({ key, lines, lineOf, costs, size }) => [
       key,
-      size > allowance ? dropMiddle(lines, lineOf, allowance) : [{ lines }],
+      size > allowance ? dropMiddle(lines, lineOf, costs, allowance) : [{ lines }],
     ]),
   );
 }
@@ -77,11 +75,14 @@ function shareOfLargest(sizes: number[], budget: number): number {
   return Number.POSITIVE_INFINITY;
 }
 
-/** `lineOf[i]` is the index of the log line piece `i` was cut from. */
-function dropMiddle(lines: ParsedLogLine[], lineOf: number[], allowance: number): LogPart[] {
+/** `lineOf[i]` is the index of the log line piece `i` was cut from, and `costs[i]` its bytes. */
+function dropMiddle(lines: ParsedLogLine[], lineOf: number[], costs: number[], allowance: number): LogPart[] {
   const budget = allowance - DROPPED_RECORD_BYTES;
-  const head = linesThatFit(lines, budget * HEAD_SHARE);
-  const tail = linesThatFit([...lines].reverse(), budget - sizeOf(head)).reverse();
+  const headCount = countThatFit(costs, budget * HEAD_SHARE);
+  const headSize = costs.slice(0, headCount).reduce((a, b) => a + b, 0);
+  const tailCount = countThatFit([...costs].reverse(), budget - headSize);
+  const head = lines.slice(0, headCount);
+  const tail = lines.slice(lines.length - tailCount);
   const firstDropped = lines[head.length];
   const first = lineOf[head.length];
   const last = lineOf[lines.length - tail.length - 1];
@@ -105,15 +106,15 @@ function dropMiddle(lines: ParsedLogLine[], lineOf: number[], allowance: number)
   ];
 }
 
-function linesThatFit(lines: ParsedLogLine[], budget: number): ParsedLogLine[] {
+function countThatFit(costs: number[], budget: number): number {
   let size = 0;
   let count = 0;
-  for (const line of lines) {
-    size += byteLength(line.body) + 1;
+  for (const cost of costs) {
+    size += cost;
     if (size > budget) break;
     count += 1;
   }
-  return lines.slice(0, count);
+  return count;
 }
 
 /** Lines joined into records of at most RECORD_LIMIT_BYTES, each at its first line's time and its highest severity. */
@@ -162,15 +163,27 @@ function splitLongLine(line: ParsedLogLine): ParsedLogLine[] {
   return pieces;
 }
 
+/**
+ * A record's time: its first line's, or a nanosecond after the previous record's when that is not
+ * earlier. The pieces of a split line, and lines GitHub stamps in the same millisecond, keep their order.
+ */
+function timeAfter(millis: number, previous: HrTime | undefined): HrTime {
+  const time: HrTime = [Math.floor(millis / 1000), (millis % 1000) * 1_000_000];
+  if (!previous || time[0] > previous[0] || (time[0] === previous[0] && time[1] > previous[1])) return time;
+  return previous[1] + 1 < 1_000_000_000 ? [previous[0], previous[1] + 1] : [previous[0] + 1, 0];
+}
+
 /** Emits a log as records in the active span's context, with a record wherever lines were dropped. */
 function emitLog(parts: LogPart[], attributes: Attributes): void {
   const logger = logs.getLogger("otel-cicd-export-action");
   const activeContext = context.active();
+  let previous: HrTime | undefined;
 
   for (const part of parts) {
     if ("dropped" in part) {
+      previous = timeAfter(part.timestamp, previous);
       logger.emit({
-        timestamp: new Date(part.timestamp),
+        timestamp: previous,
         body: `${part.dropped.toLocaleString("en-US")} ${part.dropped === 1 ? "line" : "lines"} dropped here: the action sends at most ${JOB_LIMIT_BYTES / 1024 / 1024} MiB of a job's log.`,
         severityNumber: part.severityNumber,
         severityText: part.severityText,
@@ -180,8 +193,9 @@ function emitLog(parts: LogPart[], attributes: Attributes): void {
       continue;
     }
     for (const record of toRecords(part.lines)) {
+      previous = timeAfter(record.timestamp, previous);
       logger.emit({
-        timestamp: new Date(record.timestamp),
+        timestamp: previous,
         body: record.body,
         severityNumber: record.severityNumber,
         severityText: record.severityText,

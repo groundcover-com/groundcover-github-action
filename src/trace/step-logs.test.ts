@@ -7,7 +7,7 @@ import { aJobContext, aStep, type CompletedJob, unique } from "../__fixtures__/b
 jest.unstable_mockModule("@actions/core", () => ({ info: jest.fn(), warning: jest.fn() }));
 
 interface EmittedLog {
-  timestamp: Date;
+  timestamp: Date | [number, number];
   body: string;
   severityText: string;
   context: Context;
@@ -68,6 +68,16 @@ function sentLines(records: EmittedLog[]): string[] {
   return records.filter((r) => r.attributes["cicd.log.dropped_lines"] === undefined).flatMap((r) => r.body.split("\n"));
 }
 
+/** A record's time in nanoseconds since the epoch, whichever form it was emitted in. */
+function nanosOf(timestamp: EmittedLog["timestamp"]): bigint {
+  if (timestamp instanceof Date) return BigInt(timestamp.getTime()) * 1_000_000n;
+  return BigInt(timestamp[0]) * 1_000_000_000n + BigInt(timestamp[1]);
+}
+
+function millisOf(timestamp: EmittedLog["timestamp"]): number {
+  return Number(nanosOf(timestamp) / 1_000_000n);
+}
+
 function bytes(text: string): number {
   return Buffer.byteLength(text, "utf8");
 }
@@ -117,7 +127,7 @@ describe("a job's log", () => {
 
     const timeOf = new Map(lines.map((l) => [l.text, l.time.getTime()]));
     for (const record of records) {
-      expect(record.timestamp.getTime()).toBe(timeOf.get(record.body.split("\n")[0] ?? ""));
+      expect(millisOf(record.timestamp)).toBe(timeOf.get(record.body.split("\n")[0] ?? ""));
     }
   });
 
@@ -152,6 +162,25 @@ describe("a job's log", () => {
       expect(bytes(record.body)).toBeLessThanOrEqual(RECORD_LIMIT);
     }
     expect(records.map((r) => r.body).join("")).toBe(longLine.text);
+  });
+
+  it("keeps the pieces of a long line in order, nanoseconds apart within the line's millisecond", () => {
+    const { step, lines } = aStepThatPrinted(1);
+    const [only] = lines;
+    if (!only) throw new Error("the test needs a line");
+
+    const records = recordsOf(
+      exportJob(aJobContext({ steps: [step] }), jobLogOf([{ ...only, text: "z".repeat(5 * RECORD_LIMIT) }])),
+      step,
+    );
+
+    const times = records.map((r) => nanosOf(r.timestamp));
+    expect(times.length).toBeGreaterThan(1);
+    for (const [i, time] of times.entries()) {
+      expect(Number((time - BigInt(only.time.getTime()) * 1_000_000n) / 1_000_000n)).toBe(0);
+      const previous = times[i - 1];
+      if (previous !== undefined) expect(time > previous).toBe(true);
+    }
   });
 
   it("sends lines outside every step on the job in records of at most 4 KiB", () => {
@@ -214,7 +243,7 @@ describe("a job's log", () => {
       expect(marker.attributes["cicd.log.dropped_lines"]).toBe(dropped);
       expect(marker.body).toContain(dropped.toLocaleString("en-US"));
       const headLength = sentLines(records.slice(0, records.indexOf(marker))).length;
-      expect(marker.timestamp.getTime()).toBe(lines[headLength]?.time.getTime());
+      expect(millisOf(marker.timestamp)).toBe(lines[headLength]?.time.getTime());
     });
 
     it("still sends a step's tail when its last line alone is larger than the step's share", () => {
@@ -241,6 +270,18 @@ describe("a job's log", () => {
       const marker = records.find((r) => r.attributes["cicd.log.dropped_lines"] !== undefined);
       expect(sentLines(records)).not.toContain(failed[middle]?.text);
       expect(marker?.severityText).toBe("ERROR");
+    });
+
+    it("sends a job's only line whole when it fits in 2 MiB, however many records it takes", () => {
+      const { step, lines } = aStepThatPrinted(1);
+      const [only] = lines;
+      if (!only) throw new Error("the test needs a line");
+      const nearlyFull = { ...only, text: "w".repeat(JOB_LIMIT - 256) };
+
+      const records = recordsOf(exportJob(aJobContext({ steps: [step] }), jobLogOf([nearlyFull])), step);
+
+      expect(records.filter((r) => r.attributes["cicd.log.dropped_lines"] !== undefined)).toHaveLength(0);
+      expect(records.map((r) => r.body).join("")).toBe(nearlyFull.text);
     });
 
     it("counts a line cut in the middle as one dropped line", () => {

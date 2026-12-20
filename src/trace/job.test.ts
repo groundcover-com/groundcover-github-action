@@ -296,7 +296,7 @@ describe("traceJob", () => {
     expect(getLogger).toHaveBeenCalledWith("otel-cicd-export-action", undefined, undefined);
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith({
-      timestamp: new Date("2024-01-01T00:00:00.0000000Z"),
+      timestamp: [new Date("2024-01-01T00:00:00.0000000Z").getTime() / 1000, 0],
       body: "hello\n##[warning]careful\n##[error]boom",
       severityNumber: SeverityNumber.ERROR,
       severityText: "ERROR",
