@@ -358,7 +358,7 @@ async function run(): Promise<void> {
       .flat()
       .flatMap((report) => report.cases);
     const testResults =
-      (await findTestResultsSummary(testResultsGlob)) ??
+      (sendTraces ? await findTestResultsSummary(testResultsGlob) : undefined) ??
       (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
 
     const defaultBranch = await fetchDefaultBranch(ghToken);

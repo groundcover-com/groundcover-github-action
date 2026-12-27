@@ -107738,7 +107738,7 @@ async function run() {
         const allTestCases = Object.values(testReportsByJobId)
             .flat()
             .flatMap((report) => report.cases);
-        const testResults = (await findTestResultsSummary(testResultsGlob)) ??
+        const testResults = (sendTraces ? await findTestResultsSummary(testResultsGlob) : undefined) ??
             (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
         const defaultBranch = await fetchDefaultBranch(ghToken);
         info(`Create tracer provider for ${otlpEndpoint}`);

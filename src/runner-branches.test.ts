@@ -1242,6 +1242,8 @@ describe("run with testResultsArtifactPrefix", () => {
       testResultsGlob: "reports/*.xml",
     });
 
+    findTestResultsSummary.mockRejectedValueOnce(new Error("unreadable report"));
+
     await run();
 
     expect(traceWorkflowRun.mock.calls[0]?.at(-1)).toBe(false);
