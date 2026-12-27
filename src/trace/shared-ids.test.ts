@@ -14,7 +14,7 @@ import type { TestReport } from "./test-trace";
 jest.unstable_mockModule("@actions/core", () => ({ info: jest.fn(), warning: jest.fn() }));
 
 const { traceWorkflowRun } = await import("./workflow.js");
-const { extractParentContext } = await import("../tracer.js");
+const { createTracerProvider, extractParentContext } = await import("../tracer.js");
 const { spanIds } = await import("./span-ids.js");
 
 type WorkflowRun = components["schemas"]["workflow-run"];
@@ -71,6 +71,13 @@ const job = {
     },
   ],
 } as unknown as Job;
+
+const annotation = {
+  path: "math.go",
+  start_line: 12,
+  annotation_level: "failure",
+  message: "an annotation",
+} as components["schemas"]["check-annotation"];
 
 const jobLogs = {
   [JOB_ID]: "2024-01-01T00:00:20.0000000Z a step's line\n2024-01-01T00:00:06.0000000Z a line outside every step",
@@ -131,7 +138,7 @@ describe("ids shared with the GitHub App's webhook", () => {
     const traceId = await traceWorkflowRun(
       run,
       [job],
-      {},
+      { [JOB_ID]: [annotation] },
       {},
       extractParentContext(options.traceparent),
       undefined,
@@ -149,7 +156,7 @@ describe("ids shared with the GitHub App's webhook", () => {
     return spans.find((span) => span.attributes["cicd.level"] === level)?.spanContext().spanId;
   }
 
-  // The webhook derives the same ids in Go: groundcover's internal/githubapp/webhook tests pin these values too.
+  // The webhook derives the same ids, and its tests pin these values too.
   it("derives the ids the webhook derives", async () => {
     const { traceId, spans } = await exported();
 
@@ -211,7 +218,7 @@ describe("ids shared with the GitHub App's webhook", () => {
     expect(report?.parentSpanContext?.spanId).toBe(jobSpanId);
   });
 
-  it("puts logs on the webhook's job and step spans", async () => {
+  it("puts logs and annotations on the webhook's job and step spans", async () => {
     const whole = await exported();
     const jobSpanId = idOf(whole.spans, "job");
     const stepSpanId = idOf(whole.spans, "step");
@@ -223,5 +230,32 @@ describe("ids shared with the GitHub App's webhook", () => {
       logExporter.getFinishedLogRecords().find((record) => String(record.body).includes(text))?.spanContext;
     expect(spanOf("a step's line")).toMatchObject({ traceId: whole.traceId, spanId: stepSpanId });
     expect(spanOf("outside every step")).toMatchObject({ traceId: whole.traceId, spanId: jobSpanId });
+    expect(spanOf("an annotation")).toMatchObject({ traceId: whole.traceId, spanId: jobSpanId });
+  });
+
+  it("leaves a job carried over from an earlier attempt to that attempt's trace", async () => {
+    const secondAttempt = aRun({ run_attempt: 2, run_started_at: "2024-01-01T01:00:00Z" });
+
+    await exported(secondAttempt, { sendTraces: false });
+
+    expect(spanExporter.getFinishedSpans()).toEqual([]);
+    expect(logExporter.getFinishedLogRecords()).toEqual([]);
+  });
+
+  it("sends the tests of a job that ran again", async () => {
+    const secondAttempt = aRun({ run_attempt: 2, run_started_at: "2024-01-01T00:00:00Z" });
+
+    const { levels } = await exported(secondAttempt, { sendTraces: false });
+
+    expect(levels).toEqual(["test", "test_report"]);
+  });
+
+  it("derives them with the tracer provider the action runs with", async () => {
+    trace.disable();
+    createTracerProvider("http://localhost:4318", "", {});
+
+    const traceId = await traceWorkflowRun(aRun(), [], {}, {});
+
+    expect(traceId).toBe("b4cc62be0483bc216ce6f1308a9091d4");
   });
 });

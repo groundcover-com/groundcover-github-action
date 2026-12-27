@@ -108,6 +108,7 @@ function traceWorkflowRun(
 
     try {
       for (const job of jobs) {
+        if (!sendTraces && isCarriedOver(job, startTime)) continue;
         traceJob(
           job,
           jobAnnotations[job.id],
@@ -123,6 +124,14 @@ function traceWorkflowRun(
     }
     return rootSpan.spanContext().traceId;
   });
+}
+
+/**
+ * A re-run of failed jobs lists the jobs it didn't run again under new ids. The webhook hears only of
+ * jobs that ran, so nothing would hold their tests and logs, which the earlier attempt's trace has.
+ */
+function isCarriedOver(job: components["schemas"]["job"], attemptStart: Date): boolean {
+  return job.completed_at !== null && new Date(job.completed_at) < attemptStart;
 }
 
 function testResultsToAttributes(
@@ -245,6 +254,8 @@ function toPipelineResult(
   }
 
   switch (conclusion) {
+    case "startup_failure":
+      return CICD_PIPELINE_RESULT_VALUE_ERROR;
     case "failure":
     case "action_required":
     case "stale":

@@ -57861,6 +57861,7 @@ function toConclusion(conclusion, status) {
         case "neutral":
             return "success";
         case "failure":
+        case "startup_failure":
         case "action_required":
         case "stale":
             return "failure";
@@ -58657,6 +58658,8 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
         }
         try {
             for (const job of jobs) {
+                if (!sendTraces && isCarriedOver(job, startTime))
+                    continue;
                 traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames, sendTraces);
                 if (afterEachJob)
                     await afterEachJob();
@@ -58667,6 +58670,13 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
         }
         return rootSpan.spanContext().traceId;
     });
+}
+/**
+ * A re-run of failed jobs lists the jobs it didn't run again under new ids. The webhook hears only of
+ * jobs that ran, so nothing would hold their tests and logs, which the earlier attempt's trace has.
+ */
+function isCarriedOver(job, attemptStart) {
+    return job.completed_at !== null && new Date(job.completed_at) < attemptStart;
 }
 function testResultsToAttributes(testResults, attributeNames) {
     if (!testResults) {
@@ -58769,6 +58779,8 @@ function toPipelineResult(status, conclusion) {
         return CICD_PIPELINE_RESULT_VALUE_ERROR;
     }
     switch (conclusion) {
+        case "startup_failure":
+            return CICD_PIPELINE_RESULT_VALUE_ERROR;
         case "failure":
         case "action_required":
         case "stale":
@@ -107674,6 +107686,14 @@ function parsePositiveInteger(inputName, raw) {
     }
     return value;
 }
+/** Defaults to true. A typo must not silently pick a side: the run would be reported twice, or not at all. */
+function parseSendTraces(raw) {
+    const value = raw.trim().toLowerCase();
+    if (value !== "" && value !== "true" && value !== "false") {
+        throw new Error(`sendTraces must be true or false, got "${raw}"`);
+    }
+    return value !== "false";
+}
 async function run() {
     try {
         const otlpEndpoint = getInput("groundcoverEndpoint");
@@ -107695,7 +107715,7 @@ async function run() {
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
         const maxFailureMessageLength = parsePositiveInteger("maxFailureMessageLength", getInput("maxFailureMessageLength"));
         const exportLogs = getInput("exportLogs") === "true";
-        const sendTraces = getInput("sendTraces") !== "false";
+        const sendTraces = parseSendTraces(getInput("sendTraces"));
         const env = getInput("env") || undefined;
         const workload = getInput("workload") || undefined;
         const ghToken = getInput("githubToken") || process.env["GITHUB_TOKEN"] || "";

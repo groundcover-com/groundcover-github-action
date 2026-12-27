@@ -1253,6 +1253,29 @@ describe("run with testResultsArtifactPrefix", () => {
     expect(core.setFailed).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { sendTraces: "true", labelsOf: [7] },
+    { sendTraces: "False", labelsOf: [] },
+  ])(
+    "asks for the labels of pull requests $labelsOf when sendTraces is $sendTraces",
+    async ({ sendTraces, labelsOf }) => {
+      mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", sendTraces });
+      getWorkflowRun.mockResolvedValue({ ...aWorkflowRun(), pull_requests: [{ number: 7 }] });
+
+      await run();
+
+      expect(getPRsLabels).toHaveBeenCalledWith(expect.anything(), expect.anything(), labelsOf);
+    },
+  );
+
+  it("fails the run on a sendTraces that is neither true nor false", async () => {
+    mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", sendTraces: "no" });
+
+    await run();
+
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining("sendTraces"));
+  });
+
   it("caps failure messages at the configured length", async () => {
     mockRun({
       groundcoverEndpoint: "https://localhost",

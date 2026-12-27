@@ -472,7 +472,9 @@ To disable log export, set `exportLogs: false`:
 
 ## With the groundcover GitHub App
 
-Where groundcover's GitHub App is installed, groundcover receives each run, job and step from GitHub itself. Set `sendTraces: false`, or groundcover shows the run, its jobs and its steps twice:
+> **Not available yet.** The App doesn't report runs yet. Keep the default until it does: with `sendTraces: false`, nothing would send your runs, jobs and steps.
+
+Where groundcover's GitHub App reports runs, groundcover receives each run, job and step from GitHub itself. Set `sendTraces: false`, or groundcover counts the run, its jobs and its steps twice:
 
 ```yaml
 - uses: groundcover-com/groundcover-github-action@v5
@@ -489,7 +491,10 @@ With `sendTraces: false`:
 
 - `traceparent` is ignored, because the App's trace of the run has its own id.
 - `testResultsGlob` is ignored, because its totals go on the run's span. Use `testResultsArtifactPrefix`.
-- Pull request labels aren't sent, because they go on the run's span.
+- Pull request labels and the run-wide `cicd.tests.*` totals aren't sent, because they go on the run's span. Each test report still has its own totals.
+- `env`, `workload`, `otelServiceName` and `extraAttributes` apply only to what the action sends. The App's run, job and step spans always use the workflow's name as the workload.
+- The App's spans don't have the `github.*` attributes that `attributeNames: both` adds. Move queries and dashboards to the `cicd.*` and `vcs.*` names first.
+- When only failed jobs are re-run, tests and logs of the jobs that didn't run again stay in the earlier attempt's trace.
 
 Keep the default, `true`, if GitHub can't reach your groundcover backend.
 

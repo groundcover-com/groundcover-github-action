@@ -14,6 +14,7 @@ function toConclusion(conclusion: string | null | undefined, status?: string | n
     case "neutral":
       return "success";
     case "failure":
+    case "startup_failure":
     case "action_required":
     case "stale":
       return "failure";

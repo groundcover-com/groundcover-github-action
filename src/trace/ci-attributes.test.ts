@@ -651,6 +651,7 @@ describe("CI attribute names", () => {
       { status: "completed", conclusion: "success", expected: "success" },
       { status: "completed", conclusion: "failure", expected: "failure" },
       { status: "startup_failure", conclusion: null, expected: "failure" },
+      { status: "completed", conclusion: "startup_failure", expected: "failure" },
       { status: "completed", conclusion: "timed_out", expected: "timed_out" },
       { status: "completed", conclusion: "cancelled", expected: "cancelled" },
       { status: "completed", conclusion: "skipped", expected: "skipped" },
@@ -736,6 +737,7 @@ describe("CI attribute names", () => {
     it.each([
       { status: "completed", conclusion: "failure", expected: "failure" },
       { status: "startup_failure", conclusion: null, expected: "failure" },
+      { status: "completed", conclusion: "startup_failure", expected: "failure" },
       { status: "completed", conclusion: "action_required", expected: "failure" },
       { status: "completed", conclusion: "timed_out", expected: "timed_out" },
     ] as const)("classifies a $status/$conclusion run's error as $expected", ({ status, conclusion, expected }) => {

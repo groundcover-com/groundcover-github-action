@@ -260,6 +260,15 @@ function parsePositiveInteger(inputName: string, raw: string): number | undefine
   return value;
 }
 
+/** Defaults to true. A typo must not silently pick a side: the run would be reported twice, or not at all. */
+function parseSendTraces(raw: string): boolean {
+  const value = raw.trim().toLowerCase();
+  if (value !== "" && value !== "true" && value !== "false") {
+    throw new Error(`sendTraces must be true or false, got "${raw}"`);
+  }
+  return value !== "false";
+}
+
 async function run(): Promise<void> {
   try {
     const otlpEndpoint = core.getInput("groundcoverEndpoint");
@@ -288,7 +297,7 @@ async function run(): Promise<void> {
       core.getInput("maxFailureMessageLength"),
     );
     const exportLogs = core.getInput("exportLogs") === "true";
-    const sendTraces = core.getInput("sendTraces") !== "false";
+    const sendTraces = parseSendTraces(core.getInput("sendTraces"));
     const env = core.getInput("env") || undefined;
     const workload = core.getInput("workload") || undefined;
     const ghToken = core.getInput("githubToken") || process.env["GITHUB_TOKEN"] || "";
