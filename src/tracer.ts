@@ -26,6 +26,7 @@ import {
   type SpanExporter,
 } from "@opentelemetry/sdk-trace";
 import { ATTR_TELEMETRY_SDK_NAME } from "@opentelemetry/semantic-conventions";
+import { spanIds } from "./trace/span-ids";
 
 const OTEL_CONSOLE_ONLY = process.env["OTEL_CONSOLE_ONLY"] === "true";
 const OTEL_ID_SEED = Number.parseInt(process.env["OTEL_ID_SEED"] ?? "0", 10);
@@ -201,7 +202,7 @@ function createTracerProvider(endpoint: string, headers: string, attributes: Att
     // on runs with thousands of test-case spans. Bigger batches keep the
     // flush-time batch count under the exporter's concurrencyLimit above.
     spanProcessors: [new BatchSpanProcessor({ exporter, maxQueueSize: MAX_QUEUE_SIZE, maxExportBatchSize: 2048 })],
-    ...(OTEL_ID_SEED ? { idGenerator: new DeterministicIdGenerator(OTEL_ID_SEED) } : {}),
+    idGenerator: OTEL_ID_SEED ? new DeterministicIdGenerator(OTEL_ID_SEED) : spanIds,
   });
 
   trace.setGlobalTracerProvider(provider);

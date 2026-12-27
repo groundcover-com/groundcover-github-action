@@ -213,6 +213,7 @@ describe("run branch coverage", () => {
       {},
       "both",
       expect.any(Function),
+      true,
     );
     expect(createLoggerProvider).toHaveBeenCalledWith(
       "https://localhost",
@@ -318,6 +319,7 @@ describe("run branch coverage", () => {
       {},
       "both",
       undefined,
+      true,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1226,7 +1228,26 @@ describe("run with testResultsArtifactPrefix", () => {
       reports,
       "both",
       undefined,
+      true,
     );
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it("leaves the run's spans to the webhook when sendTraces is false", async () => {
+    mockRun({
+      groundcoverEndpoint: "https://localhost",
+      apiKey: "gc-secret",
+      sendTraces: "false",
+      traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+      testResultsGlob: "reports/*.xml",
+    });
+
+    await run();
+
+    expect(traceWorkflowRun.mock.calls[0]?.at(-1)).toBe(false);
+    expect(extractParentContext).toHaveBeenCalledWith(undefined);
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("traceparent is ignored"));
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("testResultsGlob is ignored"));
     expect(core.setFailed).not.toHaveBeenCalled();
   });
 
@@ -1293,6 +1314,7 @@ describe("run with testResultsArtifactPrefix", () => {
       reports,
       "both",
       undefined,
+      true,
     );
   });
 

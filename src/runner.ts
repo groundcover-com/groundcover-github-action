@@ -107,6 +107,7 @@ async function fetchGithubDetails(
   attempt: number | undefined,
   workflowRun: GithubData["workflowRun"],
   exportLogs: boolean,
+  sendTraces: boolean,
 ): Promise<Omit<GithubData, "workflowRun">> {
   const octokit = getOctokit(token);
 
@@ -136,8 +137,9 @@ async function fetchGithubDetails(
     }
   }
 
+  // Labels go on the run's span only.
+  const prNumbers = sendTraces ? (workflowRun.pull_requests ?? []).map((pr) => pr.number) : [];
   core.info("Get PRs labels");
-  const prNumbers = (workflowRun.pull_requests ?? []).map((pr) => pr.number);
   let prLabels: Record<number, string[]> = {};
   try {
     prLabels = await getPRsLabels(context, octokit, prNumbers);
@@ -286,6 +288,7 @@ async function run(): Promise<void> {
       core.getInput("maxFailureMessageLength"),
     );
     const exportLogs = core.getInput("exportLogs") === "true";
+    const sendTraces = core.getInput("sendTraces") !== "false";
     const env = core.getInput("env") || undefined;
     const workload = core.getInput("workload") || undefined;
     const ghToken = core.getInput("githubToken") || process.env["GITHUB_TOKEN"] || "";
@@ -296,6 +299,17 @@ async function run(): Promise<void> {
     const groundcoverBackendId = core.getInput("groundcoverBackendId") || undefined;
     const groundcoverTenantUUID = core.getInput("groundcoverTenantUUID") || undefined;
     const attributeNames: AttributeNames = parseAttributeNames(core.getInput("attributeNames"));
+
+    if (!sendTraces && traceparent) {
+      core.warning(
+        "traceparent is ignored when sendTraces is false: the GitHub App's webhook sends the run in a trace of its own.",
+      );
+    }
+    if (!sendTraces && testResultsGlob) {
+      core.warning(
+        "testResultsGlob is ignored when sendTraces is false: its totals go on the run's span. Use testResultsArtifactPrefix to send tests.",
+      );
+    }
 
     if (apiKey) core.setSecret(apiKey);
     core.setSecret(resolvedOtlpHeaders);
@@ -322,6 +336,7 @@ async function run(): Promise<void> {
       attempt,
       workflowRun,
       exportLogs,
+      sendTraces,
     );
 
     let testReportsByJobId: Record<number, TestReport[]> = {};
@@ -387,7 +402,7 @@ async function run(): Promise<void> {
         ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes)
         : undefined;
 
-    const parentContext = extractParentContext(traceparent);
+    const parentContext = extractParentContext(sendTraces ? traceparent : undefined);
 
     core.info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
     const traceId = await traceWorkflowRun(
@@ -410,6 +425,7 @@ async function run(): Promise<void> {
               );
             })
         : undefined,
+      sendTraces,
     );
 
     core.setOutput("traceId", traceId);

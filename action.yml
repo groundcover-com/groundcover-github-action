@@ -71,6 +71,14 @@ inputs:
       assertion after the test's own output, so a low cap can drop it.
     required: false
     default: "65536"
+  sendTraces:
+    description: >
+      Send the run's own spans: the run, its queue time, jobs and steps. Set to false in
+      repositories whose runs groundcover receives from its GitHub App, so that each run is
+      reported once. Test spans, job logs and annotations are still sent, and join the App's
+      trace of the run. traceparent and testResultsGlob have no effect when this is false.
+    required: false
+    default: "true"
   exportLogs:
     description: >
       Download GitHub Actions job logs and export them as OpenTelemetry log records

@@ -27,6 +27,7 @@ import {
 } from "./conclusion";
 import { traceJob } from "./job";
 import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
+import { sharedIds, startSharedSpan } from "./span-ids";
 import type { TestReport } from "./test-trace";
 
 function traceWorkflowRun(
@@ -40,6 +41,7 @@ function traceWorkflowRun(
   testReportsByJobId?: Record<number, TestReport[]>,
   attributeNames: AttributeNames = "both",
   afterEachJob?: () => Promise<void>,
+  sendTraces = true,
 ): Promise<string> {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
@@ -71,7 +73,15 @@ function traceWorkflowRun(
   const pipelineName = workflowRun.name;
   const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
 
-  return tracer.startActiveSpan(spanName, spanOptions, activeContext, async (rootSpan) => {
+  const rootSpan = startSharedSpan(
+    tracer,
+    sendTraces,
+    { traceId: sharedIds.trace(workflowRun), spanId: sharedIds.run(workflowRun) },
+    spanName,
+    spanOptions,
+    activeContext,
+  );
+  return context.with(trace.setSpan(activeContext, rootSpan), async () => {
     markStatus(rootSpan, conclusion);
 
     if (jobs.length > 0) {
@@ -83,7 +93,10 @@ function traceWorkflowRun(
         return t >= startTime.getTime() && t < min ? t : min;
       }, Infinity);
       if (Number.isFinite(earliestStart)) {
-        const queuedSpan = tracer.startSpan(
+        const queuedSpan = startSharedSpan(
+          tracer,
+          sendTraces,
+          { spanId: sharedIds.queue(workflowRun) },
           "Queued",
           { startTime, attributes: conclusionToAttributes("queue", "success") },
           context.active(),
@@ -95,7 +108,14 @@ function traceWorkflowRun(
 
     try {
       for (const job of jobs) {
-        traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+        traceJob(
+          job,
+          jobAnnotations[job.id],
+          jobLogs?.[job.id],
+          testReportsByJobId?.[job.id],
+          attributeNames,
+          sendTraces,
+        );
         if (afterEachJob) await afterEachJob();
       }
     } finally {

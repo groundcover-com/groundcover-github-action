@@ -244,6 +244,7 @@ Use your workspace-specific managed OTLP endpoint rather than a hardcoded shared
 | `testResultsGlob`       | No       |                               | Comma-separated glob patterns for JUnit XML test result files. Matching files are parsed and summarized onto the workflow root span.                                                                        |
 | `testResultsArtifactPrefix` | No   |                               | Prefix of workflow-run artifacts holding JUnit XML reports (e.g. `test-reports-`). Matching artifacts are downloaded and every test case becomes a span under its job span. See [Per-test spans](#per-test-spans-from-report-artifacts). |
 | `maxFailureMessageLength` | No     | `65536`                       | Maximum length, in characters, of a failed test's message on its span and log record. Longer messages are cut at this length. See [Per-test spans](#per-test-spans-from-report-artifacts). |
+| `sendTraces`            | No       | `true`                        | Send the run, queue, job and step spans. Set to `false` where groundcover's GitHub App already reports the run. See [With the groundcover GitHub App](#with-the-groundcover-github-app). |
 | `exportLogs`            | No       | `true`                        | Export GitHub Actions job logs as OpenTelemetry log records correlated with job and step spans. Set to `false` to disable.                                                                                  |
 | `attributeNames`        | No       | `both`                        | `both` sends the canonical names and also keeps the 4.x `github.*` and `test.*` names. `canonical` sends only the canonical names. See [Attribute names](#attribute-names). |
 | `extraAttributes`       | No       |                               | Extra resource attributes as comma-separated `key=value` pairs. Example: `"team=platform,region=us-east-1"`. Prefer using dedicated `env` and `workload` inputs when applicable. Can't set `source`, `source_type`, `gc_source_type`, `telemetry.sdk.name`, `cicd.pipeline.name`, `gc.instance`, `service.namespace` or `k8s.namespace.name`. |
@@ -468,6 +469,29 @@ To disable log export, set `exportLogs: false`:
     apiKey: ${{ secrets.GC_API_KEY }}
     exportLogs: false
 ```
+
+## With the groundcover GitHub App
+
+Where groundcover's GitHub App is installed, groundcover receives each run, job and step from GitHub itself. Set `sendTraces: false`, or groundcover shows the run, its jobs and its steps twice:
+
+```yaml
+- uses: groundcover-com/groundcover-github-action@v5
+  with:
+    groundcoverEndpoint: ${{ secrets.GC_ENDPOINT }}
+    apiKey: ${{ secrets.GC_API_KEY }}
+    sendTraces: false
+    testResultsArtifactPrefix: test-reports-
+```
+
+The action then sends only what the App can't: test spans, job logs and annotations. They land in the App's trace, under its job and step spans, because both sides derive the trace and span ids from the repository, run, attempt, job and step.
+
+With `sendTraces: false`:
+
+- `traceparent` is ignored, because the App's trace of the run has its own id.
+- `testResultsGlob` is ignored, because its totals go on the run's span. Use `testResultsArtifactPrefix`.
+- Pull request labels aren't sent, because they go on the run's span.
+
+Keep the default, `true`, if GitHub can't reach your groundcover backend.
 
 ## How Trace Linking Works
 

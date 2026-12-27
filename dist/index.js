@@ -19,6 +19,7 @@ import 'timers';
 import require$$0$3 from 'stream';
 import { readFile } from 'node:fs/promises';
 import { createRequire as createRequire$1 } from 'module';
+import { randomBytes, createHash } from 'node:crypto';
 import require$$1$3 from 'process';
 import require$$4$1 from 'zlib';
 import require$$0$5 from 'http2';
@@ -58104,7 +58105,62 @@ function emitLog(parts, attributes) {
     }
 }
 
-function traceStep(step, log, job, attributeNames = "both") {
+/**
+ * groundcover's GitHub App webhook derives the same ids from the same numbers, so its spans and this
+ * action's tests and logs form one trace. Changing a formula here breaks that.
+ */
+function sharedId(hexLength, ...parts) {
+    return createHash("sha256")
+        .update(["github", ...parts].join(":"))
+        .digest("hex")
+        .slice(0, hexLength);
+}
+function runParts(run) {
+    return [run.repository.id, run.id, run.run_attempt ?? 1];
+}
+const sharedIds = {
+    trace: (run) => sharedId(32, "trace", ...runParts(run)),
+    run: (run) => sharedId(16, "run", ...runParts(run)),
+    queue: (run) => sharedId(16, "queue", ...runParts(run)),
+    job: (jobId) => sharedId(16, "job", jobId),
+    step: (jobId, stepNumber) => sharedId(16, "step", jobId, stepNumber),
+};
+/** Gives a span the ids it is started with, and every other span random ones. */
+class SpanIds {
+    next = {};
+    generateTraceId() {
+        return this.next.traceId ?? randomBytes(16).toString("hex");
+    }
+    generateSpanId() {
+        return this.next.spanId ?? randomBytes(8).toString("hex");
+    }
+    startSpan(identity, start) {
+        this.next = identity;
+        try {
+            return start();
+        }
+        finally {
+            this.next = {};
+        }
+    }
+}
+const spanIds = new SpanIds();
+/**
+ * Starts a run, queue, job or step span. When the webhook sends those (`send` is false), it only
+ * stands in for the webhook's span, so that tests and logs land under it; it is never exported.
+ */
+function startSharedSpan(tracer, send, identity, name, options, parent) {
+    if (send) {
+        return spanIds.startSpan(identity, () => tracer.startSpan(name, options, parent));
+    }
+    return distExports$9.trace.wrapSpanContext({
+        traceId: identity.traceId ?? distExports$9.trace.getSpanContext(parent)?.traceId ?? "",
+        spanId: identity.spanId ?? "",
+        traceFlags: distExports$9.TraceFlags.SAMPLED,
+    });
+}
+
+function traceStep(step, log, job, attributeNames = "both", sendTraces = true) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     if (!(step.completed_at && step.started_at)) {
         info(`Step ${step.name} is not completed yet.`);
@@ -58128,7 +58184,8 @@ function traceStep(step, log, job, attributeNames = "both") {
         ...identity,
         ...legacy(attributeNames, legacyStepAttributes(completedStep)),
     };
-    tracer.startActiveSpan(step.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
+    const span = startSharedSpan(tracer, sendTraces, job ? { spanId: sharedIds.step(job.id, step.number) } : {}, step.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, distExports$9.context.active());
+    distExports$9.context.with(distExports$9.trace.setSpan(distExports$9.context.active(), span), () => {
         markStatus(span, conclusion);
         if (log) {
             emitLog(log, {
@@ -58398,7 +58455,7 @@ function emitJobLogs(log, job, conclusion, htmlUrl, attributeNames = "both") {
         ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
     });
 }
-function traceJob(job, annotations, jobLog, testReports, attributeNames = "both") {
+function traceJob(job, annotations, jobLog, testReports, attributeNames = "both", sendTraces = true) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     if (!job.completed_at) {
         info(`Job ${job.id} is not completed yet`);
@@ -58413,14 +58470,15 @@ function traceJob(job, annotations, jobLog, testReports, attributeNames = "both"
         ...jobToAttributes(completedJob, attributeNames),
         ...legacy(attributeNames, annotationsToAttributes(annotations)),
     };
-    tracer.startActiveSpan(job.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
+    const span = startSharedSpan(tracer, sendTraces, { spanId: sharedIds.job(job.id) }, job.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, distExports$9.context.active());
+    distExports$9.context.with(distExports$9.trace.setSpan(distExports$9.context.active(), span), () => {
         markStatus(span, conclusion);
         const steps = job.steps ?? [];
         const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
         const correlated = correlateLogsByStep(logLines, steps);
         const capped = capJobLogs(new Map([...correlated.byStep, ["job", correlated.unmatched]]));
         for (const step of steps) {
-            traceStep(step, capped.get(step.number), job, attributeNames);
+            traceStep(step, capped.get(step.number), job, attributeNames, sendTraces);
         }
         // Lines outside every step's time window go on the job.
         const outsideSteps = capped.get("job");
@@ -58555,7 +58613,7 @@ function annotationsToAttributes(annotations) {
     return attributes;
 }
 
-function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both", afterEachJob) {
+function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both", afterEachJob, sendTraces = true) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
     const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status) ??
@@ -58580,7 +58638,8 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
     const actionName = CICD_PIPELINE_ACTION_NAME_VALUE_RUN;
     const pipelineName = workflowRun.name;
     const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
-    return tracer.startActiveSpan(spanName, spanOptions, activeContext, async (rootSpan) => {
+    const rootSpan = startSharedSpan(tracer, sendTraces, { traceId: sharedIds.trace(workflowRun), spanId: sharedIds.run(workflowRun) }, spanName, spanOptions, activeContext);
+    return distExports$9.context.with(distExports$9.trace.setSpan(activeContext, rootSpan), async () => {
         markStatus(rootSpan, conclusion);
         if (jobs.length > 0) {
             // "Queued" runs from the run's start to the first job a runner picked up after it. A re-run
@@ -58591,14 +58650,14 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
                 return t >= startTime.getTime() && t < min ? t : min;
             }, Infinity);
             if (Number.isFinite(earliestStart)) {
-                const queuedSpan = tracer.startSpan("Queued", { startTime, attributes: conclusionToAttributes("queue", "success") }, distExports$9.context.active());
+                const queuedSpan = startSharedSpan(tracer, sendTraces, { spanId: sharedIds.queue(workflowRun) }, "Queued", { startTime, attributes: conclusionToAttributes("queue", "success") }, distExports$9.context.active());
                 markStatus(queuedSpan, "success");
                 queuedSpan.end(new Date(earliestStart));
             }
         }
         try {
             for (const job of jobs) {
-                traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+                traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames, sendTraces);
                 if (afterEachJob)
                     await afterEachJob();
             }
@@ -107394,7 +107453,7 @@ function createTracerProvider(endpoint, headers, attributes) {
         // on runs with thousands of test-case spans. Bigger batches keep the
         // flush-time batch count under the exporter's concurrencyLimit above.
         spanProcessors: [new distExports.BatchSpanProcessor({ exporter, maxQueueSize: MAX_QUEUE_SIZE, maxExportBatchSize: 2048 })],
-        ...(OTEL_ID_SEED ? { idGenerator: new DeterministicIdGenerator(OTEL_ID_SEED) } : {}),
+        idGenerator: OTEL_ID_SEED ? new DeterministicIdGenerator(OTEL_ID_SEED) : spanIds,
     });
     distExports$9.trace.setGlobalTracerProvider(provider);
     return provider;
@@ -107438,7 +107497,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.2.0";
+var version = "5.3.0";
 
 /**
  * Set from the run and the workload input; extraAttributes can't override them. groundcover reads
@@ -107485,7 +107544,7 @@ async function isLatestAttempt(token, workflowRun, attempt) {
         return true;
     }
 }
-async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs) {
+async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs, sendTraces) {
     const octokit = getOctokit(token);
     info("Get jobs");
     const jobs = await listJobsForWorkflowRun(context$2, octokit, runId, attempt);
@@ -107513,8 +107572,9 @@ async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs
             info(`Failed to get job logs: ${message}`);
         }
     }
+    // Labels go on the run's span only.
+    const prNumbers = sendTraces ? (workflowRun.pull_requests ?? []).map((pr) => pr.number) : [];
     info("Get PRs labels");
-    const prNumbers = (workflowRun.pull_requests ?? []).map((pr) => pr.number);
     let prLabels = {};
     try {
         prLabels = await getPRsLabels(context$2, octokit, prNumbers);
@@ -107635,6 +107695,7 @@ async function run() {
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
         const maxFailureMessageLength = parsePositiveInteger("maxFailureMessageLength", getInput("maxFailureMessageLength"));
         const exportLogs = getInput("exportLogs") === "true";
+        const sendTraces = getInput("sendTraces") !== "false";
         const env = getInput("env") || undefined;
         const workload = getInput("workload") || undefined;
         const ghToken = getInput("githubToken") || process.env["GITHUB_TOKEN"] || "";
@@ -107645,6 +107706,12 @@ async function run() {
         const groundcoverBackendId = getInput("groundcoverBackendId") || undefined;
         const groundcoverTenantUUID = getInput("groundcoverTenantUUID") || undefined;
         const attributeNames = parseAttributeNames(getInput("attributeNames"));
+        if (!sendTraces && traceparent) {
+            warning("traceparent is ignored when sendTraces is false: the GitHub App's webhook sends the run in a trace of its own.");
+        }
+        if (!sendTraces && testResultsGlob) {
+            warning("testResultsGlob is ignored when sendTraces is false: its totals go on the run's span. Use testResultsArtifactPrefix to send tests.");
+        }
         if (apiKey)
             setSecret(apiKey);
         setSecret(resolvedOtlpHeaders);
@@ -107661,7 +107728,7 @@ async function run() {
             await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions);
         }
         info("Use Github API to fetch workflow details");
-        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs);
+        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs, sendTraces);
         let testReportsByJobId = {};
         if (testResultsArtifactPrefix) {
             info(`Collect test results from run artifacts prefixed "${testResultsArtifactPrefix}"`);
@@ -107708,7 +107775,7 @@ async function run() {
         const loggerProvider = hasLogs || hasAnnotations || hasFailedTestCases
             ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes)
             : undefined;
-        const parentContext = extractParentContext(traceparent);
+        const parentContext = extractParentContext(sendTraces ? traceparent : undefined);
         info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
         const traceId = await traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames, 
         // The queue holds the records of a few hundred jobs at most, so each job's go out before the next's.
@@ -107717,7 +107784,7 @@ async function run() {
             ? () => loggerProvider.forceFlush().catch((error) => {
                 warning(`Failed to send a job's log records: ${error instanceof Error ? error.message : String(error)}`);
             })
-            : undefined);
+            : undefined, sendTraces);
         setOutput("traceId", traceId);
         info(`traceId: ${traceId}`);
         info("Flush and shutdown providers");
