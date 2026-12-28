@@ -66,19 +66,24 @@ async function collectTestCasesFromArtifacts(
 ): Promise<Record<number, TestReport[]>> {
   const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
   const testReportsByJobId: Record<number, TestReport[]> = {};
+  // Jobs of different reusable workflows can share an artifact name, so a carried-over one mustn't take the match.
+  const exportedJobs = sendTraces ? jobs : jobs.filter((job) => !isCarriedOver(job, attempt));
 
   for (const artifact of artifacts) {
     if (!artifact.name.startsWith(prefix) || artifact.expired) {
       continue;
     }
 
-    const job = matchArtifactToJob(artifact.name, prefix, jobs);
+    const job = matchArtifactToJob(artifact.name, prefix, exportedJobs);
     if (!job) {
-      core.warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
-      continue;
-    }
-    if (!sendTraces && isCarriedOver(job, attempt)) {
-      core.info(`Test-report artifact "${artifact.name}" matches "${job.name}", which didn't run again; skipping it`);
+      const carriedOver = matchArtifactToJob(artifact.name, prefix, jobs);
+      if (carriedOver) {
+        core.info(
+          `Test-report artifact "${artifact.name}" matches "${carriedOver.name}", which didn't run again; skipping it`,
+        );
+      } else {
+        core.warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
+      }
       continue;
     }
     if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
