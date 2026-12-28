@@ -1,9 +1,10 @@
 import * as core from "@actions/core";
 import type { components } from "@octokit/openapi-types";
-import { type Attributes, SpanKind, trace } from "@opentelemetry/api";
+import { type Attributes, context, SpanKind, trace } from "@opentelemetry/api";
 import { emitLog, type LogPart } from "./log-records";
 import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
 import { type AttributeNames, legacy, type TaskJob, taskIdentity } from "./run-context";
+import { sharedIds, startSharedSpan } from "./span-ids";
 import {
   ATTR_CICD_PIPELINE_TASK_RUN_RESULT,
   CICD_PIPELINE_TASK_RUN_RESULT_VALUE_CANCELLATION,
@@ -16,7 +17,13 @@ import {
 type Step = NonNullable<components["schemas"]["job"]["steps"]>[number];
 type CompletedStep = Step & { started_at: string; completed_at: string };
 
-function traceStep(step: Step, log?: LogPart[], job?: TaskJob, attributeNames: AttributeNames = "both"): void {
+function traceStep(
+  step: Step,
+  log?: LogPart[],
+  job?: TaskJob,
+  attributeNames: AttributeNames = "both",
+  sendTraces = true,
+): void {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
   if (!(step.completed_at && step.started_at)) {
@@ -44,7 +51,15 @@ function traceStep(step: Step, log?: LogPart[], job?: TaskJob, attributeNames: A
     ...legacy(attributeNames, legacyStepAttributes(completedStep)),
   };
 
-  tracer.startActiveSpan(step.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
+  const span = startSharedSpan(
+    tracer,
+    sendTraces,
+    job ? { spanId: sharedIds.step(job.id, step.number) } : {},
+    step.name,
+    { attributes, startTime, kind: SpanKind.INTERNAL },
+    context.active(),
+  );
+  context.with(trace.setSpan(context.active(), span), () => {
     markStatus(span, conclusion);
 
     if (log) {

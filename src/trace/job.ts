@@ -20,6 +20,7 @@ import { ATTR_CODE_FILE_PATH, ATTR_CODE_LINE_NUMBER } from "@opentelemetry/seman
 import { conclusionToAttributes, markStatus, toConclusion } from "./conclusion";
 import { capJobLogs, emitLog, type LogPart, type ParsedLogLine } from "./log-records";
 import { type AttributeNames, legacy, ranOnRunner, type TaskJob, taskIdentity } from "./run-context";
+import { sharedIds, startSharedSpan } from "./span-ids";
 import { traceStep } from "./step";
 import { traceTestReports, type TestReport } from "./test-trace";
 
@@ -129,6 +130,7 @@ function traceJob(
   jobLog?: string,
   testReports?: TestReport[],
   attributeNames: AttributeNames = "both",
+  sendTraces = true,
 ): void {
   const tracer = trace.getTracer("otel-cicd-export-action");
 
@@ -147,7 +149,15 @@ function traceJob(
     ...legacy(attributeNames, annotationsToAttributes(annotations)),
   };
 
-  tracer.startActiveSpan(job.name, { attributes, startTime, kind: SpanKind.INTERNAL }, (span) => {
+  const span = startSharedSpan(
+    tracer,
+    sendTraces,
+    { spanId: sharedIds.job(job.id) },
+    job.name,
+    { attributes, startTime, kind: SpanKind.INTERNAL },
+    context.active(),
+  );
+  context.with(trace.setSpan(context.active(), span), () => {
     markStatus(span, conclusion);
 
     const steps = job.steps ?? [];
@@ -158,7 +168,7 @@ function traceJob(
     );
 
     for (const step of steps) {
-      traceStep(step, capped.get(step.number), job, attributeNames);
+      traceStep(step, capped.get(step.number), job, attributeNames, sendTraces);
     }
 
     // Lines outside every step's time window go on the job.

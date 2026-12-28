@@ -213,6 +213,7 @@ describe("run branch coverage", () => {
       {},
       "both",
       expect.any(Function),
+      true,
     );
     expect(createLoggerProvider).toHaveBeenCalledWith(
       "https://localhost",
@@ -318,6 +319,7 @@ describe("run branch coverage", () => {
       {},
       "both",
       undefined,
+      true,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
   });
@@ -1213,6 +1215,7 @@ describe("run with testResultsArtifactPrefix", () => {
       [{ id: 10 }],
       expect.anything(),
       undefined,
+      true,
     );
     expect(summarizeTestCases).toHaveBeenCalledWith([{ name: firstTest }, { name: secondTest }]);
     expect(traceWorkflowRun).toHaveBeenCalledWith(
@@ -1226,8 +1229,72 @@ describe("run with testResultsArtifactPrefix", () => {
       reports,
       "both",
       undefined,
+      true,
     );
     expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it("leaves the run's spans to the webhook when sendTraces is false", async () => {
+    mockRun({
+      groundcoverEndpoint: "https://localhost",
+      apiKey: "gc-secret",
+      sendTraces: "false",
+      traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+      testResultsGlob: "reports/*.xml",
+    });
+
+    findTestResultsSummary.mockRejectedValueOnce(new Error("unreadable report"));
+
+    await run();
+
+    expect(traceWorkflowRun.mock.calls[0]?.at(-1)).toBe(false);
+    expect(extractParentContext).toHaveBeenCalledWith(undefined);
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("traceparent is ignored"));
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("testResultsGlob is ignored"));
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { sendTraces: "true", labelsOf: [7] },
+    { sendTraces: "False", labelsOf: [] },
+  ])(
+    "asks for the labels of pull requests $labelsOf when sendTraces is $sendTraces",
+    async ({ sendTraces, labelsOf }) => {
+      mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", sendTraces });
+      getWorkflowRun.mockResolvedValue({ ...aWorkflowRun(), pull_requests: [{ number: 7 }] });
+
+      await run();
+
+      expect(getPRsLabels).toHaveBeenCalledWith(expect.anything(), expect.anything(), labelsOf);
+    },
+  );
+
+  it.each([
+    { sendTraces: "true", fetched: "every job", carriedOverToo: true },
+    { sendTraces: "false", fetched: "only the jobs that ran again", carriedOverToo: false },
+  ])(
+    "fetches the logs and annotations of $fetched when sendTraces is $sendTraces",
+    async ({ sendTraces, carriedOverToo }) => {
+      mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", exportLogs: "true", sendTraces });
+      getWorkflowRun.mockResolvedValue({ ...aWorkflowRun(), run_started_at: "2024-01-01T01:00:00Z" });
+      const carriedOver = { id: aNumber(), completed_at: "2024-01-01T00:10:00Z" };
+      const ranAgain = { id: aNumber(), completed_at: "2024-01-01T01:10:00Z" };
+      listJobsForWorkflowRun.mockResolvedValue([carriedOver, ranAgain]);
+
+      await run();
+
+      const expected = carriedOverToo ? [carriedOver, ranAgain] : [ranAgain];
+      expect(getJobsLogs).toHaveBeenCalledWith(expect.anything(), expect.anything(), expected);
+      expect(getJobsAnnotations).toHaveBeenCalledWith(expect.anything(), expect.anything(), expected);
+    },
+  );
+
+  it("fails the run on a sendTraces that is neither true nor false", async () => {
+    mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", sendTraces: "no" });
+
+    await run();
+
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining("sendTraces"));
   });
 
   it("caps failure messages at the configured length", async () => {
@@ -1249,6 +1316,7 @@ describe("run with testResultsArtifactPrefix", () => {
       expect.anything(),
       expect.anything(),
       8192,
+      true,
     );
   });
 
@@ -1293,6 +1361,7 @@ describe("run with testResultsArtifactPrefix", () => {
       reports,
       "both",
       undefined,
+      true,
     );
   });
 

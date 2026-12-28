@@ -154,9 +154,23 @@ function runContextToResource(
   };
 }
 
+/**
+ * A re-run of failed jobs lists the jobs it didn't run again under new ids. The webhook hears only of
+ * jobs that ran, so nothing would hold their tests and logs, which the earlier attempt's trace has.
+ */
+function isCarriedOver(
+  job: Pick<components["schemas"]["job"], "completed_at">,
+  attempt: Pick<WorkflowRun, "run_started_at" | "created_at">,
+): boolean {
+  return (
+    job.completed_at !== null && new Date(job.completed_at) < new Date(attempt.run_started_at ?? attempt.created_at)
+  );
+}
+
 export {
   baseRef,
   changeId,
+  isCarriedOver,
   legacy,
   parseAttributeNames,
   runContextToResource,

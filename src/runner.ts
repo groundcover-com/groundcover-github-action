@@ -7,7 +7,7 @@ import { ATTR_SERVICE_INSTANCE_ID } from "@opentelemetry/semantic-conventions/in
 import { findTestResultsSummary, summarizeTestCases } from "./test-results";
 import type { TestReport } from "./trace/test-trace";
 import { collectTestCasesFromArtifacts } from "./test-artifacts";
-import { type AttributeNames, parseAttributeNames, runContextToResource } from "./trace/run-context";
+import { type AttributeNames, isCarriedOver, parseAttributeNames, runContextToResource } from "./trace/run-context";
 import { traceWorkflowRun } from "./trace/workflow";
 import {
   createLoggerProvider,
@@ -107,17 +107,21 @@ async function fetchGithubDetails(
   attempt: number | undefined,
   workflowRun: GithubData["workflowRun"],
   exportLogs: boolean,
+  sendTraces: boolean,
 ): Promise<Omit<GithubData, "workflowRun">> {
   const octokit = getOctokit(token);
 
   core.info("Get jobs");
   const jobs = await listJobsForWorkflowRun(context, octokit, runId, attempt);
 
+  // traceWorkflowRun leaves out the others.
+  const exportedJobs = sendTraces ? jobs : jobs.filter((job) => !isCarriedOver(job, workflowRun));
+
   core.info("Get job annotations");
   let jobAnnotations: Record<number, Awaited<ReturnType<typeof getJobsAnnotations>>[number]> = {};
   let jobLogs: Record<number, string> = {};
   try {
-    jobAnnotations = await getJobsAnnotations(context, octokit, jobs);
+    jobAnnotations = await getJobsAnnotations(context, octokit, exportedJobs);
   } catch (error: unknown) {
     if (isOctokitError(error)) {
       core.info(`Failed to get job annotations: ${error.message}`);
@@ -129,15 +133,16 @@ async function fetchGithubDetails(
   if (exportLogs) {
     core.info("Get job logs");
     try {
-      jobLogs = await getJobsLogs(context, octokit, jobs);
+      jobLogs = await getJobsLogs(context, octokit, exportedJobs);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       core.info(`Failed to get job logs: ${message}`);
     }
   }
 
+  // Labels go on the run's span only.
+  const prNumbers = sendTraces ? (workflowRun.pull_requests ?? []).map((pr) => pr.number) : [];
   core.info("Get PRs labels");
-  const prNumbers = (workflowRun.pull_requests ?? []).map((pr) => pr.number);
   let prLabels: Record<number, string[]> = {};
   try {
     prLabels = await getPRsLabels(context, octokit, prNumbers);
@@ -258,6 +263,15 @@ function parsePositiveInteger(inputName: string, raw: string): number | undefine
   return value;
 }
 
+/** Defaults to true. A typo must not silently pick a side: the run would be reported twice, or not at all. */
+function parseSendTraces(raw: string): boolean {
+  const value = raw.trim().toLowerCase();
+  if (value !== "" && value !== "true" && value !== "false") {
+    throw new Error(`sendTraces must be true or false, got "${raw}"`);
+  }
+  return value !== "false";
+}
+
 async function run(): Promise<void> {
   try {
     const otlpEndpoint = core.getInput("groundcoverEndpoint");
@@ -286,6 +300,7 @@ async function run(): Promise<void> {
       core.getInput("maxFailureMessageLength"),
     );
     const exportLogs = core.getInput("exportLogs") === "true";
+    const sendTraces = parseSendTraces(core.getInput("sendTraces"));
     const env = core.getInput("env") || undefined;
     const workload = core.getInput("workload") || undefined;
     const ghToken = core.getInput("githubToken") || process.env["GITHUB_TOKEN"] || "";
@@ -296,6 +311,17 @@ async function run(): Promise<void> {
     const groundcoverBackendId = core.getInput("groundcoverBackendId") || undefined;
     const groundcoverTenantUUID = core.getInput("groundcoverTenantUUID") || undefined;
     const attributeNames: AttributeNames = parseAttributeNames(core.getInput("attributeNames"));
+
+    if (!sendTraces && traceparent) {
+      core.warning(
+        "traceparent is ignored when sendTraces is false: the GitHub App's webhook sends the run in a trace of its own.",
+      );
+    }
+    if (!sendTraces && testResultsGlob) {
+      core.warning(
+        "testResultsGlob is ignored when sendTraces is false: its totals go on the run's span. Use testResultsArtifactPrefix to send tests.",
+      );
+    }
 
     if (apiKey) core.setSecret(apiKey);
     core.setSecret(resolvedOtlpHeaders);
@@ -322,6 +348,7 @@ async function run(): Promise<void> {
       attempt,
       workflowRun,
       exportLogs,
+      sendTraces,
     );
 
     let testReportsByJobId: Record<number, TestReport[]> = {};
@@ -336,6 +363,7 @@ async function run(): Promise<void> {
         jobs,
         workflowRun,
         maxFailureMessageLength,
+        sendTraces,
       );
     }
 
@@ -343,7 +371,7 @@ async function run(): Promise<void> {
       .flat()
       .flatMap((report) => report.cases);
     const testResults =
-      (await findTestResultsSummary(testResultsGlob)) ??
+      (sendTraces ? await findTestResultsSummary(testResultsGlob) : undefined) ??
       (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
 
     const defaultBranch = await fetchDefaultBranch(ghToken);
@@ -387,7 +415,7 @@ async function run(): Promise<void> {
         ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes)
         : undefined;
 
-    const parentContext = extractParentContext(traceparent);
+    const parentContext = extractParentContext(sendTraces ? traceparent : undefined);
 
     core.info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
     const traceId = await traceWorkflowRun(
@@ -410,6 +438,7 @@ async function run(): Promise<void> {
               );
             })
         : undefined,
+      sendTraces,
     );
 
     core.setOutput("traceId", traceId);

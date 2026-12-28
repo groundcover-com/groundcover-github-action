@@ -19,6 +19,7 @@ import 'timers';
 import require$$0$3 from 'stream';
 import { readFile } from 'node:fs/promises';
 import { createRequire as createRequire$1 } from 'module';
+import { randomBytes, createHash } from 'node:crypto';
 import require$$1$3 from 'process';
 import require$$4$1 from 'zlib';
 import require$$0$5 from 'http2';
@@ -55106,96 +55107,6 @@ async function upsertPrTraceComment(context, octokit, input) {
     });
 }
 
-/**
- * Mirror of the sanitization the uploading workflow applies to a job name:
- * every run of characters GitHub forbids in artifact names collapses to "-".
- */
-function sanitizeArtifactNamePart(part) {
-    return part.replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
-}
-/** Reusable workflows prefix job display names ("test / router:test"); the tail is the job's own name. */
-function jobNameTail(name) {
-    const segments = name.split(" / ");
-    return segments[segments.length - 1] ?? name;
-}
-function matchArtifactToJob(artifactName, prefix, jobs) {
-    if (!artifactName.startsWith(prefix)) {
-        return undefined;
-    }
-    const suffix = artifactName.slice(prefix.length);
-    return jobs.find((job) => sanitizeArtifactNamePart(jobNameTail(job.name)) === suffix);
-}
-function extractXmlFilesFromZip(zip) {
-    const entries = unzipSync(new Uint8Array(zip));
-    const files = [];
-    for (const [name, content] of Object.entries(entries)) {
-        if (name.toLowerCase().endsWith(".xml")) {
-            files.push({ name, content: strFromU8(content) });
-        }
-    }
-    return files;
-}
-async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jobs, attempt, maxMessageLength) {
-    const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
-    const testReportsByJobId = {};
-    for (const artifact of artifacts) {
-        if (!artifact.name.startsWith(prefix) || artifact.expired) {
-            continue;
-        }
-        const job = matchArtifactToJob(artifact.name, prefix, jobs);
-        if (!job) {
-            warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
-            continue;
-        }
-        if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
-            info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
-            continue;
-        }
-        const zip = await downloadArtifactZip(context, octokit, artifact.id);
-        for (const file of extractXmlFilesFromZip(zip)) {
-            const cases = parseJUnitTestCases(file.content, { maxMessageLength });
-            if (!cases) {
-                warning(`No test cases found in ${artifact.name}/${file.name}; skipping it`);
-                continue;
-            }
-            const report = { name: reportName(cases, file.name), cases };
-            testReportsByJobId[job.id] = [...(testReportsByJobId[job.id] ?? []), report];
-        }
-    }
-    const reports = Object.values(testReportsByJobId).flat();
-    const total = reports.reduce((sum, report) => sum + report.cases.length, 0);
-    info(`Collected ${total} test case(s) in ${reports.length} report(s) from run artifacts for ` +
-        `${Object.keys(testReportsByJobId).length} job(s)`);
-    return testReportsByJobId;
-}
-function attemptWindow(attempt) {
-    return { start: attempt.run_started_at, end: attempt.status === "completed" ? attempt.updated_at : undefined };
-}
-function jobWindow(job) {
-    return { start: job.started_at, end: job.completed_at };
-}
-/**
- * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
- * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
- */
-function uploadedDuringAny(artifact, windows) {
-    const known = windows.filter((window) => Boolean(window.start));
-    if (!artifact.created_at || known.length === 0) {
-        return true;
-    }
-    const createdAt = Date.parse(artifact.created_at);
-    return known.some((window) => Date.parse(window.start) - CLOCK_SKEW_MS <= createdAt &&
-        (!window.end || createdAt <= Date.parse(window.end) + CLOCK_SKEW_MS));
-}
-/** Artifact and run times come from different GitHub services; a re-run can't upload this soon after the end. */
-const CLOCK_SKEW_MS = 30_000;
-/** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
-function reportName(cases, fileName) {
-    const suites = new Set(cases.map((testCase) => testCase.suite).filter(Boolean));
-    const onlySuite = suites.size === 1 ? [...suites][0] : undefined;
-    return onlySuite ?? fileName.replace(/^.*\//, "").replace(/\.xml$/i, "");
-}
-
 // The trailing SHA is the merge group's parent commit, what the merge_group event calls base_sha.
 const QUEUE_BRANCH = /^gh-readonly-queue\/(.+)\/pr-(\d+)-([0-9a-f]+)$/;
 function parseAttributeNames(raw) {
@@ -55314,6 +55225,111 @@ function runContextToResource(workflowRun, defaultBranch, attributeNames) {
         ...(id ? { "vcs.change.id": id } : {}),
         ...legacy(attributeNames, { "github.repository": workflowRun.repository.full_name }),
     };
+}
+/**
+ * A re-run of failed jobs lists the jobs it didn't run again under new ids. The webhook hears only of
+ * jobs that ran, so nothing would hold their tests and logs, which the earlier attempt's trace has.
+ */
+function isCarriedOver(job, attempt) {
+    return (job.completed_at !== null && new Date(job.completed_at) < new Date(attempt.run_started_at ?? attempt.created_at));
+}
+
+/**
+ * Mirror of the sanitization the uploading workflow applies to a job name:
+ * every run of characters GitHub forbids in artifact names collapses to "-".
+ */
+function sanitizeArtifactNamePart(part) {
+    return part.replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
+}
+/** Reusable workflows prefix job display names ("test / router:test"); the tail is the job's own name. */
+function jobNameTail(name) {
+    const segments = name.split(" / ");
+    return segments[segments.length - 1] ?? name;
+}
+function matchArtifactToJob(artifactName, prefix, jobs) {
+    if (!artifactName.startsWith(prefix)) {
+        return undefined;
+    }
+    const suffix = artifactName.slice(prefix.length);
+    return jobs.find((job) => sanitizeArtifactNamePart(jobNameTail(job.name)) === suffix);
+}
+function extractXmlFilesFromZip(zip) {
+    const entries = unzipSync(new Uint8Array(zip));
+    const files = [];
+    for (const [name, content] of Object.entries(entries)) {
+        if (name.toLowerCase().endsWith(".xml")) {
+            files.push({ name, content: strFromU8(content) });
+        }
+    }
+    return files;
+}
+async function collectTestCasesFromArtifacts(context, octokit, runId, prefix, jobs, attempt, maxMessageLength, sendTraces = true) {
+    const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
+    const testReportsByJobId = {};
+    // Jobs of different reusable workflows can share an artifact name, so a carried-over one mustn't take the match.
+    const exportedJobs = sendTraces ? jobs : jobs.filter((job) => !isCarriedOver(job, attempt));
+    for (const artifact of artifacts) {
+        if (!artifact.name.startsWith(prefix) || artifact.expired) {
+            continue;
+        }
+        const job = matchArtifactToJob(artifact.name, prefix, exportedJobs);
+        if (!job) {
+            const carriedOver = matchArtifactToJob(artifact.name, prefix, jobs);
+            if (carriedOver) {
+                info(`Test-report artifact "${artifact.name}" matches "${carriedOver.name}", which didn't run again; skipping it`);
+            }
+            else {
+                warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
+            }
+            continue;
+        }
+        if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
+            info(`Test-report artifact "${artifact.name}" was uploaded outside this attempt; skipping it`);
+            continue;
+        }
+        const zip = await downloadArtifactZip(context, octokit, artifact.id);
+        for (const file of extractXmlFilesFromZip(zip)) {
+            const cases = parseJUnitTestCases(file.content, { maxMessageLength });
+            if (!cases) {
+                warning(`No test cases found in ${artifact.name}/${file.name}; skipping it`);
+                continue;
+            }
+            const report = { name: reportName(cases, file.name), cases };
+            testReportsByJobId[job.id] = [...(testReportsByJobId[job.id] ?? []), report];
+        }
+    }
+    const reports = Object.values(testReportsByJobId).flat();
+    const total = reports.reduce((sum, report) => sum + report.cases.length, 0);
+    info(`Collected ${total} test case(s) in ${reports.length} report(s) from run artifacts for ` +
+        `${Object.keys(testReportsByJobId).length} job(s)`);
+    return testReportsByJobId;
+}
+function attemptWindow(attempt) {
+    return { start: attempt.run_started_at, end: attempt.status === "completed" ? attempt.updated_at : undefined };
+}
+function jobWindow(job) {
+    return { start: job.started_at, end: job.completed_at };
+}
+/**
+ * A run lists its artifacts across attempts, with no attempt on them, so a re-run's same-named report would land
+ * on an earlier attempt's job. A job carried into a re-run keeps its original times, so its report fits its job.
+ */
+function uploadedDuringAny(artifact, windows) {
+    const known = windows.filter((window) => Boolean(window.start));
+    if (!artifact.created_at || known.length === 0) {
+        return true;
+    }
+    const createdAt = Date.parse(artifact.created_at);
+    return known.some((window) => Date.parse(window.start) - CLOCK_SKEW_MS <= createdAt &&
+        (!window.end || createdAt <= Date.parse(window.end) + CLOCK_SKEW_MS));
+}
+/** Artifact and run times come from different GitHub services; a re-run can't upload this soon after the end. */
+const CLOCK_SKEW_MS = 30_000;
+/** The suite name when a file reports just one, else the file name — so sibling reports stay distinguishable. */
+function reportName(cases, fileName) {
+    const suites = new Set(cases.map((testCase) => testCase.suite).filter(Boolean));
+    const onlySuite = suites.size === 1 ? [...suites][0] : undefined;
+    return onlySuite ?? fileName.replace(/^.*\//, "").replace(/\.xml$/i, "");
 }
 
 var dist$d = {};
@@ -57860,6 +57876,7 @@ function toConclusion(conclusion, status) {
         case "neutral":
             return "success";
         case "failure":
+        case "startup_failure":
         case "action_required":
         case "stale":
             return "failure";
@@ -58104,7 +58121,62 @@ function emitLog(parts, attributes) {
     }
 }
 
-function traceStep(step, log, job, attributeNames = "both") {
+/**
+ * groundcover's GitHub App webhook derives the same ids from the same numbers, so its spans and this
+ * action's tests and logs form one trace. Changing a formula here breaks that.
+ */
+function sharedId(hexLength, ...parts) {
+    return createHash("sha256")
+        .update(["github", ...parts].join(":"))
+        .digest("hex")
+        .slice(0, hexLength);
+}
+function runParts(run) {
+    return [run.repository.id, run.id, run.run_attempt ?? 1];
+}
+const sharedIds = {
+    trace: (run) => sharedId(32, "trace", ...runParts(run)),
+    run: (run) => sharedId(16, "run", ...runParts(run)),
+    queue: (run) => sharedId(16, "queue", ...runParts(run)),
+    job: (jobId) => sharedId(16, "job", jobId),
+    step: (jobId, stepNumber) => sharedId(16, "step", jobId, stepNumber),
+};
+/** Gives a span the ids it is started with, and every other span random ones. */
+class SpanIds {
+    next = {};
+    generateTraceId() {
+        return this.next.traceId ?? randomBytes(16).toString("hex");
+    }
+    generateSpanId() {
+        return this.next.spanId ?? randomBytes(8).toString("hex");
+    }
+    startSpan(identity, start) {
+        this.next = identity;
+        try {
+            return start();
+        }
+        finally {
+            this.next = {};
+        }
+    }
+}
+const spanIds = new SpanIds();
+/**
+ * Starts a run, queue, job or step span. When the webhook sends those (`send` is false), it only
+ * stands in for the webhook's span, so that tests and logs land under it; it is never exported.
+ */
+function startSharedSpan(tracer, send, identity, name, options, parent) {
+    if (send) {
+        return spanIds.startSpan(identity, () => tracer.startSpan(name, options, parent));
+    }
+    return distExports$9.trace.wrapSpanContext({
+        traceId: identity.traceId ?? distExports$9.trace.getSpanContext(parent)?.traceId ?? "",
+        spanId: identity.spanId ?? "",
+        traceFlags: distExports$9.TraceFlags.SAMPLED,
+    });
+}
+
+function traceStep(step, log, job, attributeNames = "both", sendTraces = true) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     if (!(step.completed_at && step.started_at)) {
         info(`Step ${step.name} is not completed yet.`);
@@ -58128,7 +58200,8 @@ function traceStep(step, log, job, attributeNames = "both") {
         ...identity,
         ...legacy(attributeNames, legacyStepAttributes(completedStep)),
     };
-    tracer.startActiveSpan(step.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
+    const span = startSharedSpan(tracer, sendTraces, job ? { spanId: sharedIds.step(job.id, step.number) } : {}, step.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, distExports$9.context.active());
+    distExports$9.context.with(distExports$9.trace.setSpan(distExports$9.context.active(), span), () => {
         markStatus(span, conclusion);
         if (log) {
             emitLog(log, {
@@ -58398,7 +58471,7 @@ function emitJobLogs(log, job, conclusion, htmlUrl, attributeNames = "both") {
         ...legacy(attributeNames, { "github.job.id": job.id, "github.job.name": job.name }),
     });
 }
-function traceJob(job, annotations, jobLog, testReports, attributeNames = "both") {
+function traceJob(job, annotations, jobLog, testReports, attributeNames = "both", sendTraces = true) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     if (!job.completed_at) {
         info(`Job ${job.id} is not completed yet`);
@@ -58413,14 +58486,15 @@ function traceJob(job, annotations, jobLog, testReports, attributeNames = "both"
         ...jobToAttributes(completedJob, attributeNames),
         ...legacy(attributeNames, annotationsToAttributes(annotations)),
     };
-    tracer.startActiveSpan(job.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, (span) => {
+    const span = startSharedSpan(tracer, sendTraces, { spanId: sharedIds.job(job.id) }, job.name, { attributes, startTime, kind: distExports$9.SpanKind.INTERNAL }, distExports$9.context.active());
+    distExports$9.context.with(distExports$9.trace.setSpan(distExports$9.context.active(), span), () => {
         markStatus(span, conclusion);
         const steps = job.steps ?? [];
         const logLines = jobLog ? parseGitHubLogLines(jobLog) : [];
         const correlated = correlateLogsByStep(logLines, steps);
         const capped = capJobLogs(new Map([...correlated.byStep, ["job", correlated.unmatched]]));
         for (const step of steps) {
-            traceStep(step, capped.get(step.number), job, attributeNames);
+            traceStep(step, capped.get(step.number), job, attributeNames, sendTraces);
         }
         // Lines outside every step's time window go on the job.
         const outsideSteps = capped.get("job");
@@ -58555,7 +58629,7 @@ function annotationsToAttributes(annotations) {
     return attributes;
 }
 
-function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both", afterEachJob) {
+function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames = "both", afterEachJob, sendTraces = true) {
     const tracer = distExports$9.trace.getTracer("otel-cicd-export-action");
     const startTime = new Date(workflowRun.run_started_at ?? workflowRun.created_at);
     const conclusion = toConclusion(workflowRun.conclusion, workflowRun.status) ??
@@ -58580,7 +58654,8 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
     const actionName = CICD_PIPELINE_ACTION_NAME_VALUE_RUN;
     const pipelineName = workflowRun.name;
     const spanName = pipelineName ? `${actionName} ${pipelineName}` : actionName;
-    return tracer.startActiveSpan(spanName, spanOptions, activeContext, async (rootSpan) => {
+    const rootSpan = startSharedSpan(tracer, sendTraces, { traceId: sharedIds.trace(workflowRun), spanId: sharedIds.run(workflowRun) }, spanName, spanOptions, activeContext);
+    return distExports$9.context.with(distExports$9.trace.setSpan(activeContext, rootSpan), async () => {
         markStatus(rootSpan, conclusion);
         if (jobs.length > 0) {
             // "Queued" runs from the run's start to the first job a runner picked up after it. A re-run
@@ -58591,14 +58666,16 @@ function traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentCon
                 return t >= startTime.getTime() && t < min ? t : min;
             }, Infinity);
             if (Number.isFinite(earliestStart)) {
-                const queuedSpan = tracer.startSpan("Queued", { startTime, attributes: conclusionToAttributes("queue", "success") }, distExports$9.context.active());
+                const queuedSpan = startSharedSpan(tracer, sendTraces, { spanId: sharedIds.queue(workflowRun) }, "Queued", { startTime, attributes: conclusionToAttributes("queue", "success") }, distExports$9.context.active());
                 markStatus(queuedSpan, "success");
                 queuedSpan.end(new Date(earliestStart));
             }
         }
         try {
             for (const job of jobs) {
-                traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames);
+                if (!sendTraces && isCarriedOver(job, workflowRun))
+                    continue;
+                traceJob(job, jobAnnotations[job.id], jobLogs?.[job.id], testReportsByJobId?.[job.id], attributeNames, sendTraces);
                 if (afterEachJob)
                     await afterEachJob();
             }
@@ -58710,6 +58787,8 @@ function toPipelineResult(status, conclusion) {
         return CICD_PIPELINE_RESULT_VALUE_ERROR;
     }
     switch (conclusion) {
+        case "startup_failure":
+            return CICD_PIPELINE_RESULT_VALUE_ERROR;
         case "failure":
         case "action_required":
         case "stale":
@@ -107394,7 +107473,7 @@ function createTracerProvider(endpoint, headers, attributes) {
         // on runs with thousands of test-case spans. Bigger batches keep the
         // flush-time batch count under the exporter's concurrencyLimit above.
         spanProcessors: [new distExports.BatchSpanProcessor({ exporter, maxQueueSize: MAX_QUEUE_SIZE, maxExportBatchSize: 2048 })],
-        ...(OTEL_ID_SEED ? { idGenerator: new DeterministicIdGenerator(OTEL_ID_SEED) } : {}),
+        idGenerator: OTEL_ID_SEED ? new DeterministicIdGenerator(OTEL_ID_SEED) : spanIds,
     });
     distExports$9.trace.setGlobalTracerProvider(provider);
     return provider;
@@ -107438,7 +107517,7 @@ class DeterministicIdGenerator {
     }
 }
 
-var version = "5.2.0";
+var version = "5.3.0";
 
 /**
  * Set from the run and the workload input; extraAttributes can't override them. groundcover reads
@@ -107485,15 +107564,17 @@ async function isLatestAttempt(token, workflowRun, attempt) {
         return true;
     }
 }
-async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs) {
+async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs, sendTraces) {
     const octokit = getOctokit(token);
     info("Get jobs");
     const jobs = await listJobsForWorkflowRun(context$2, octokit, runId, attempt);
+    // traceWorkflowRun leaves out the others.
+    const exportedJobs = sendTraces ? jobs : jobs.filter((job) => !isCarriedOver(job, workflowRun));
     info("Get job annotations");
     let jobAnnotations = {};
     let jobLogs = {};
     try {
-        jobAnnotations = await getJobsAnnotations(context$2, octokit, jobs);
+        jobAnnotations = await getJobsAnnotations(context$2, octokit, exportedJobs);
     }
     catch (error) {
         if (isOctokitError(error)) {
@@ -107506,15 +107587,16 @@ async function fetchGithubDetails(token, runId, attempt, workflowRun, exportLogs
     if (exportLogs) {
         info("Get job logs");
         try {
-            jobLogs = await getJobsLogs(context$2, octokit, jobs);
+            jobLogs = await getJobsLogs(context$2, octokit, exportedJobs);
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             info(`Failed to get job logs: ${message}`);
         }
     }
+    // Labels go on the run's span only.
+    const prNumbers = sendTraces ? (workflowRun.pull_requests ?? []).map((pr) => pr.number) : [];
     info("Get PRs labels");
-    const prNumbers = (workflowRun.pull_requests ?? []).map((pr) => pr.number);
     let prLabels = {};
     try {
         prLabels = await getPRsLabels(context$2, octokit, prNumbers);
@@ -107614,6 +107696,14 @@ function parsePositiveInteger(inputName, raw) {
     }
     return value;
 }
+/** Defaults to true. A typo must not silently pick a side: the run would be reported twice, or not at all. */
+function parseSendTraces(raw) {
+    const value = raw.trim().toLowerCase();
+    if (value !== "" && value !== "true" && value !== "false") {
+        throw new Error(`sendTraces must be true or false, got "${raw}"`);
+    }
+    return value !== "false";
+}
 async function run() {
     try {
         const otlpEndpoint = getInput("groundcoverEndpoint");
@@ -107635,6 +107725,7 @@ async function run() {
         const testResultsArtifactPrefix = getInput("testResultsArtifactPrefix");
         const maxFailureMessageLength = parsePositiveInteger("maxFailureMessageLength", getInput("maxFailureMessageLength"));
         const exportLogs = getInput("exportLogs") === "true";
+        const sendTraces = parseSendTraces(getInput("sendTraces"));
         const env = getInput("env") || undefined;
         const workload = getInput("workload") || undefined;
         const ghToken = getInput("githubToken") || process.env["GITHUB_TOKEN"] || "";
@@ -107645,6 +107736,12 @@ async function run() {
         const groundcoverBackendId = getInput("groundcoverBackendId") || undefined;
         const groundcoverTenantUUID = getInput("groundcoverTenantUUID") || undefined;
         const attributeNames = parseAttributeNames(getInput("attributeNames"));
+        if (!sendTraces && traceparent) {
+            warning("traceparent is ignored when sendTraces is false: the GitHub App's webhook sends the run in a trace of its own.");
+        }
+        if (!sendTraces && testResultsGlob) {
+            warning("testResultsGlob is ignored when sendTraces is false: its totals go on the run's span. Use testResultsArtifactPrefix to send tests.");
+        }
         if (apiKey)
             setSecret(apiKey);
         setSecret(resolvedOtlpHeaders);
@@ -107661,17 +107758,17 @@ async function run() {
             await commentUnlessNewerAttempt(ghToken, workflowRun, attempt, groundcoverBaseUrl, traceLinkOptions);
         }
         info("Use Github API to fetch workflow details");
-        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs);
+        const { jobs, jobAnnotations, jobLogs, prLabels } = await fetchGithubDetails(ghToken, runId, attempt, workflowRun, exportLogs, sendTraces);
         let testReportsByJobId = {};
         if (testResultsArtifactPrefix) {
             info(`Collect test results from run artifacts prefixed "${testResultsArtifactPrefix}"`);
             const octokit = getOctokit(ghToken);
-            testReportsByJobId = await collectTestCasesFromArtifacts(context$2, octokit, runId, testResultsArtifactPrefix, jobs, workflowRun, maxFailureMessageLength);
+            testReportsByJobId = await collectTestCasesFromArtifacts(context$2, octokit, runId, testResultsArtifactPrefix, jobs, workflowRun, maxFailureMessageLength, sendTraces);
         }
         const allTestCases = Object.values(testReportsByJobId)
             .flat()
             .flatMap((report) => report.cases);
-        const testResults = (await findTestResultsSummary(testResultsGlob)) ??
+        const testResults = (sendTraces ? await findTestResultsSummary(testResultsGlob) : undefined) ??
             (allTestCases.length > 0 ? summarizeTestCases(allTestCases) : undefined);
         const defaultBranch = await fetchDefaultBranch(ghToken);
         info(`Create tracer provider for ${otlpEndpoint}`);
@@ -107708,7 +107805,7 @@ async function run() {
         const loggerProvider = hasLogs || hasAnnotations || hasFailedTestCases
             ? createLoggerProvider(otlpEndpoint, resolvedOtlpHeaders, attributes)
             : undefined;
-        const parentContext = extractParentContext(traceparent);
+        const parentContext = extractParentContext(sendTraces ? traceparent : undefined);
         info(`Trace workflow run for ${runId} and export to ${otlpEndpoint}`);
         const traceId = await traceWorkflowRun(workflowRun, jobs, jobAnnotations, prLabels, parentContext, testResults, jobLogs, testReportsByJobId, attributeNames, 
         // The queue holds the records of a few hundred jobs at most, so each job's go out before the next's.
@@ -107717,7 +107814,7 @@ async function run() {
             ? () => loggerProvider.forceFlush().catch((error) => {
                 warning(`Failed to send a job's log records: ${error instanceof Error ? error.message : String(error)}`);
             })
-            : undefined);
+            : undefined, sendTraces);
         setOutput("traceId", traceId);
         info(`traceId: ${traceId}`);
         info("Flush and shutdown providers");
