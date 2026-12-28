@@ -4,6 +4,7 @@ import type { components } from "@octokit/openapi-types";
 import { strFromU8, unzipSync } from "fflate";
 import { downloadArtifactZip, listWorkflowRunArtifacts, type Octokit } from "./github";
 import { parseJUnitTestCases, type TestCase } from "./test-results";
+import { isCarriedOver } from "./trace/run-context";
 import type { TestReport } from "./trace/test-trace";
 
 type Context = typeof context;
@@ -61,6 +62,7 @@ async function collectTestCasesFromArtifacts(
   jobs: components["schemas"]["job"][],
   attempt: Attempt,
   maxMessageLength?: number,
+  sendTraces = true,
 ): Promise<Record<number, TestReport[]>> {
   const artifacts = await listWorkflowRunArtifacts(context, octokit, runId);
   const testReportsByJobId: Record<number, TestReport[]> = {};
@@ -73,6 +75,10 @@ async function collectTestCasesFromArtifacts(
     const job = matchArtifactToJob(artifact.name, prefix, jobs);
     if (!job) {
       core.warning(`No job matches test-report artifact "${artifact.name}"; skipping it`);
+      continue;
+    }
+    if (!sendTraces && isCarriedOver(job, attempt)) {
+      core.info(`Test-report artifact "${artifact.name}" matches "${job.name}", which didn't run again; skipping it`);
       continue;
     }
     if (!uploadedDuringAny(artifact, [attemptWindow(attempt), jobWindow(job)])) {
@@ -101,7 +107,7 @@ async function collectTestCasesFromArtifacts(
   return testReportsByJobId;
 }
 
-type Attempt = Pick<components["schemas"]["workflow-run"], "status" | "run_started_at" | "updated_at">;
+type Attempt = Pick<components["schemas"]["workflow-run"], "status" | "created_at" | "run_started_at" | "updated_at">;
 
 /** Open-ended where GitHub has no end yet: a still-running attempt or job. */
 interface Window {

@@ -1215,6 +1215,7 @@ describe("run with testResultsArtifactPrefix", () => {
       [{ id: 10 }],
       expect.anything(),
       undefined,
+      true,
     );
     expect(summarizeTestCases).toHaveBeenCalledWith([{ name: firstTest }, { name: secondTest }]);
     expect(traceWorkflowRun).toHaveBeenCalledWith(
@@ -1268,6 +1269,26 @@ describe("run with testResultsArtifactPrefix", () => {
     },
   );
 
+  it.each([
+    { sendTraces: "true", fetched: "every job", carriedOverToo: true },
+    { sendTraces: "false", fetched: "only the jobs that ran again", carriedOverToo: false },
+  ])(
+    "fetches the logs and annotations of $fetched when sendTraces is $sendTraces",
+    async ({ sendTraces, carriedOverToo }) => {
+      mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", exportLogs: "true", sendTraces });
+      getWorkflowRun.mockResolvedValue({ ...aWorkflowRun(), run_started_at: "2024-01-01T01:00:00Z" });
+      const carriedOver = { id: aNumber(), completed_at: "2024-01-01T00:10:00Z" };
+      const ranAgain = { id: aNumber(), completed_at: "2024-01-01T01:10:00Z" };
+      listJobsForWorkflowRun.mockResolvedValue([carriedOver, ranAgain]);
+
+      await run();
+
+      const expected = carriedOverToo ? [carriedOver, ranAgain] : [ranAgain];
+      expect(getJobsLogs).toHaveBeenCalledWith(expect.anything(), expect.anything(), expected);
+      expect(getJobsAnnotations).toHaveBeenCalledWith(expect.anything(), expect.anything(), expected);
+    },
+  );
+
   it("fails the run on a sendTraces that is neither true nor false", async () => {
     mockRun({ groundcoverEndpoint: "https://localhost", apiKey: "gc-secret", sendTraces: "no" });
 
@@ -1295,6 +1316,7 @@ describe("run with testResultsArtifactPrefix", () => {
       expect.anything(),
       expect.anything(),
       8192,
+      true,
     );
   });
 

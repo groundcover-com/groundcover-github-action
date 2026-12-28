@@ -234,6 +234,37 @@ describe("collectTestCasesFromArtifacts", () => {
       expect(reported).toEqual({ [carried.id]: [test] });
     });
 
+    it("doesn't download a carried-over job's report when the webhook sends the run's spans", async () => {
+      const carriedOver = { ...aJob(), started_at: at(0), completed_at: at(10) };
+      const ranAgain = { ...aJob(), started_at: at(31), completed_at: at(40) };
+      const attempt = { status: "completed", run_started_at: at(30), updated_at: at(41) };
+      const test = aTestName();
+      // Only the second report can be downloaded: asking for the first one's zip fails.
+      const octokit = stubOctokit(
+        [
+          { id: 1, name: artifactNameFor(carriedOver), expired: false, created_at: at(9) },
+          { id: 2, name: artifactNameFor(ranAgain), expired: false, created_at: at(39) },
+        ],
+        { 2: junitWith(test) },
+      );
+      warning.mockClear();
+
+      const byJobId = await collectTestCasesFromArtifacts(
+        context as never,
+        octokit as never,
+        aNumber(),
+        PREFIX,
+        [carriedOver, ranAgain] as never,
+        attempt as never,
+        undefined,
+        false,
+      );
+
+      expect(Object.keys(byJobId)).toEqual([String(ranAgain.id)]);
+      expect(byJobId[ranAgain.id]?.[0]?.cases.map((c) => c.name)).toEqual([test]);
+      expect(warning).not.toHaveBeenCalled();
+    });
+
     it("still places reports by their job's times when GitHub gives the attempt no start", async () => {
       const job = { ...aJob(), started_at: at(0), completed_at: at(10) };
       const attempt = { status: "completed", updated_at: at(11) };

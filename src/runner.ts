@@ -7,7 +7,7 @@ import { ATTR_SERVICE_INSTANCE_ID } from "@opentelemetry/semantic-conventions/in
 import { findTestResultsSummary, summarizeTestCases } from "./test-results";
 import type { TestReport } from "./trace/test-trace";
 import { collectTestCasesFromArtifacts } from "./test-artifacts";
-import { type AttributeNames, parseAttributeNames, runContextToResource } from "./trace/run-context";
+import { type AttributeNames, isCarriedOver, parseAttributeNames, runContextToResource } from "./trace/run-context";
 import { traceWorkflowRun } from "./trace/workflow";
 import {
   createLoggerProvider,
@@ -114,11 +114,14 @@ async function fetchGithubDetails(
   core.info("Get jobs");
   const jobs = await listJobsForWorkflowRun(context, octokit, runId, attempt);
 
+  // traceWorkflowRun leaves out the others.
+  const exportedJobs = sendTraces ? jobs : jobs.filter((job) => !isCarriedOver(job, workflowRun));
+
   core.info("Get job annotations");
   let jobAnnotations: Record<number, Awaited<ReturnType<typeof getJobsAnnotations>>[number]> = {};
   let jobLogs: Record<number, string> = {};
   try {
-    jobAnnotations = await getJobsAnnotations(context, octokit, jobs);
+    jobAnnotations = await getJobsAnnotations(context, octokit, exportedJobs);
   } catch (error: unknown) {
     if (isOctokitError(error)) {
       core.info(`Failed to get job annotations: ${error.message}`);
@@ -130,7 +133,7 @@ async function fetchGithubDetails(
   if (exportLogs) {
     core.info("Get job logs");
     try {
-      jobLogs = await getJobsLogs(context, octokit, jobs);
+      jobLogs = await getJobsLogs(context, octokit, exportedJobs);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       core.info(`Failed to get job logs: ${message}`);
@@ -360,6 +363,7 @@ async function run(): Promise<void> {
         jobs,
         workflowRun,
         maxFailureMessageLength,
+        sendTraces,
       );
     }
 

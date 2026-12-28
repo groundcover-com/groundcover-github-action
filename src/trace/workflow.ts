@@ -26,7 +26,7 @@ import {
   toConclusion,
 } from "./conclusion";
 import { traceJob } from "./job";
-import { type AttributeNames, baseRef, changeId, legacy, toTrigger } from "./run-context";
+import { type AttributeNames, baseRef, changeId, isCarriedOver, legacy, toTrigger } from "./run-context";
 import { sharedIds, startSharedSpan } from "./span-ids";
 import type { TestReport } from "./test-trace";
 
@@ -108,7 +108,7 @@ function traceWorkflowRun(
 
     try {
       for (const job of jobs) {
-        if (!sendTraces && isCarriedOver(job, startTime)) continue;
+        if (!sendTraces && isCarriedOver(job, workflowRun)) continue;
         traceJob(
           job,
           jobAnnotations[job.id],
@@ -124,14 +124,6 @@ function traceWorkflowRun(
     }
     return rootSpan.spanContext().traceId;
   });
-}
-
-/**
- * A re-run of failed jobs lists the jobs it didn't run again under new ids. The webhook hears only of
- * jobs that ran, so nothing would hold their tests and logs, which the earlier attempt's trace has.
- */
-function isCarriedOver(job: components["schemas"]["job"], attemptStart: Date): boolean {
-  return job.completed_at !== null && new Date(job.completed_at) < attemptStart;
 }
 
 function testResultsToAttributes(
